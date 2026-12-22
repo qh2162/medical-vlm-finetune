@@ -1,0 +1,107 @@
+"""Calibration layer on zero-shot VLM outputs (companion eval, n=40).
+
+The VLM ranks volume well (rho 0.85) but underestimates it by ~half.
+Can a learned correction, fitted on part of the patients and tested
+held-out, fix the calibration without touching the VLM weights?
+Methods: global multiplicative factor, log-log linear regression,
+isotonic regression on log volume. Evaluation: 5-fold CV repeated
+with 20 seeds (n=40 is small; report mean +/- sd across repeats),
+plus leave-one-out. Same for the risk percentile impression
+(affine correction toward the Cox percentile).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+from sklearn.isotonic import IsotonicRegression
+from sklearn.linear_model import LinearRegression
+from sklearn.model_selection import KFold, LeaveOneOut
+
+from .train_heads import volume_metrics
+
+
+def fit_predict(method, x_tr, y_tr, x_te):
+    """x, y are log10 volumes (VLM estimate, ground truth)."""
+    if method == "raw":
+        return x_te.copy()
+    if method == "multiplicative":
+        return x_te + np.median(y_tr - x_tr)
+    if method == "log_linear":
+        m = LinearRegression().fit(x_tr.reshape(-1, 1), y_tr)
+        return m.predict(x_te.reshape(-1, 1))
+    if method == "isotonic":
+        m = IsotonicRegression(out_of_bounds="clip").fit(x_tr, y_tr)
+        return m.predict(x_te)
+    raise ValueError(method)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--eval-rows", required=True,
+                    help="medical-vlm-eval results/eval_rows.csv")
+    args = ap.parse_args()
+    df = pd.read_csv(args.eval_rows)
+    gt = df["shape_volume_cm3"].to_numpy(float)
+    vlm = df["vlm_estimated_volume_cm3"].to_numpy(float)
+    x, y = np.log10(vlm), np.log10(gt)
+    methods = ("raw", "multiplicative", "log_linear", "isotonic")
+    out: dict = {"n": len(df), "volume": {}, "risk": {}}
+    for method in methods:
+        # leave-one-out
+        pred = np.full(len(df), np.nan)
+        for tr, te in LeaveOneOut().split(x):
+            pred[te] = fit_predict(method, x[tr], y[tr], x[te])
+        loo = volume_metrics(gt, 10 ** pred)
+        # repeated 5-fold
+        maes, ratios, within = [], [], []
+        for seed in range(20):
+            p = np.full(len(df), np.nan)
+            for tr, te in KFold(5, shuffle=True, random_state=seed).split(x):
+                p[te] = fit_predict(method, x[tr], y[tr], x[te])
+            m = volume_metrics(gt, 10 ** p)
+            maes.append(m["mae_log10"])
+            ratios.append(m["median_ratio_pred_over_gt"])
+            within.append(m["frac_within_2x"])
+        out["volume"][method] = {
+            "loo": loo,
+            "repeated_5fold_mae_log10_mean": float(np.mean(maes)),
+            "repeated_5fold_mae_log10_sd": float(np.std(maes)),
+            "repeated_5fold_median_ratio_mean": float(np.mean(ratios)),
+            "repeated_5fold_frac_within_2x_mean": float(np.mean(within)),
+        }
+        print(method, out["volume"][method], flush=True)
+
+    # risk percentile: affine correction, LOO
+    cox = df["cox_percentile"].to_numpy(float)
+    impression = df["vlm_risk_percentile_0to100"].to_numpy(float)
+    for name, fn in (("raw", lambda a, b, c: c),
+                     ("affine", None)):
+        pred = np.full(len(df), np.nan)
+        for tr, te in LeaveOneOut().split(impression):
+            if fn is not None:
+                pred[te] = impression[te]
+            else:
+                m = LinearRegression().fit(
+                    impression[tr].reshape(-1, 1), cox[tr])
+                pred[te] = np.clip(m.predict(impression[te].reshape(-1, 1)),
+                                   0, 100)
+        out["risk"][name] = {
+            "mae_percentile_points": float(np.mean(np.abs(pred - cox))),
+            "spearman": float(stats.spearmanr(cox, pred).statistic),
+            "pred_range": [float(pred.min()), float(pred.max())],
+        }
+        print("risk", name, out["risk"][name], flush=True)
+
+    Path("results").mkdir(exist_ok=True)
+    with open("results/calibration.json", "w") as f:
+        json.dump(out, f, indent=2)
+    print("wrote results/calibration.json")
+
+
+if __name__ == "__main__":
+    main()
