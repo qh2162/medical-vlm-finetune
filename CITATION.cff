@@ -1,0 +1,33 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Medical VLM Adaptation on a CPU Budget: Calibration, Frozen Encoders, and Partial Fine-Tuning"
+type: software
+authors:
+  - family-names: Huang
+    given-names: Qiao
+    alias: qh2162
+version: 1.0.0
+date-released: 2026-12-21
+license: MIT
+repository-code: "https://github.com/qh2162/medical-vlm-finetune"
+abstract: >-
+  How much adaptation fixes a vision-language model's systematic volume
+  underestimation on NSCLC CT, and what adaptation is possible without a
+  GPU? A one-parameter calibration layer, regression heads and an
+  attention adapter on a frozen DINOv2 encoder, deterministic contour
+  geometry, and partial fine-tuning of the last encoder block, all
+  evaluated out-of-fold on 422 NSCLC-Radiomics patients.
+keywords:
+  - medical imaging
+  - vision-language model
+  - calibration
+  - DINOv2
+  - NSCLC
+references:
+  - type: dataset
+    title: "Data from NSCLC-Radiomics"
+    authors:
+      - family-names: Aerts
+        given-names: Hugo J. W. L.
+      - name: "et al."
+    doi: "10.7937/K9/TCIA.2015.PF0M9REI"

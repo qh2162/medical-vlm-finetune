@@ -35,7 +35,22 @@ from sklearn.preprocessing import StandardScaler
 SEED = 42
 
 
-def volume_metrics(y_true_cm3: np.ndarray, pred_cm3: np.ndarray) -> dict:
+def volume_metrics(
+    y_true_cm3: np.ndarray, pred_cm3: np.ndarray
+) -> dict[str, float]:
+    """Volume-prediction metrics in log10 space.
+
+    Args:
+        y_true_cm3: Measured tumor volumes (cm3), strictly positive.
+        pred_cm3: Predicted volumes (cm3); values below 1e-6 are
+            clipped before taking log10.
+
+    Returns:
+        Dict with ``spearman_rho``, ``mae_log10``,
+        ``median_ratio_pred_over_gt``, ``frac_within_2x`` (fraction of
+        predictions within a factor of two of measured), and
+        ``bias_log10`` (mean signed log10 error).
+    """
     lt, lp = np.log10(y_true_cm3), np.log10(np.maximum(pred_cm3, 1e-6))
     return {
         "spearman_rho": float(stats.spearmanr(lt, lp).statistic),
@@ -46,8 +61,20 @@ def volume_metrics(y_true_cm3: np.ndarray, pred_cm3: np.ndarray) -> dict:
     }
 
 
-def c_index(times, events, risk) -> float:
-    """Harrell's C: higher risk should mean shorter survival."""
+def c_index(
+    times: np.ndarray, events: np.ndarray, risk: np.ndarray
+) -> float:
+    """Harrell's concordance index (higher risk = shorter survival).
+
+    Args:
+        times: Observed survival / censoring times.
+        events: 1 if the event was observed, 0 if censored.
+        risk: Predicted risk score; larger means higher risk.
+
+    Returns:
+        Fraction of comparable pairs ordered correctly (ties count
+        one half), or NaN if there are no comparable pairs.
+    """
     num = den = 0.0
     order = np.argsort(times)
     t, e, r = times[order], events[order], risk[order]
@@ -60,13 +87,23 @@ def c_index(times, events, risk) -> float:
     return float(num / den) if den else float("nan")
 
 
-
-def contour_geometry(tensors) -> np.ndarray:
+def contour_geometry(tensors: np.ndarray) -> np.ndarray:
     """Deterministic measurements from the rendered contour itself.
 
     The red contour is in the input image the VLM saw; counting its
     pixels (perimeter proxy) and bounding box is measurement, not
     learning. Included as a baseline and as extra features.
+
+    Args:
+        tensors: Normalized contour-condition inputs, float array
+            ``[n, 3, 224, 224]`` (ImageNet mean/std, as produced by
+            ``finetune.extract_embeddings.to_tensor``).
+
+    Returns:
+        Float feature matrix ``[n, 12]``: for each of four redness
+        thresholds, ``log1p(pixel count)`` and the contour bounding-box
+        height/width as fractions of the image size. Patients with no
+        contour pixels above a threshold get zeros for that block.
     """
     x = tensors.astype(np.float32)
     diff = x[:, 0] - x[:, 1]  # red contour: R >> G after normalization
@@ -81,7 +118,17 @@ def contour_geometry(tensors) -> np.ndarray:
         feats += [np.log1p(cnt), h / 224.0, w / 224.0]
     return np.stack(feats, axis=1)
 
-def make_head(name: str):
+def make_head(name: str) -> object:
+    """Create a fresh regression head (unfitted sklearn estimator).
+
+    Args:
+        name: ``"ridge"`` (standardized RidgeCV, alpha by inner CV),
+            ``"random_forest"`` (500 trees), or ``"mlp"`` (one hidden
+            layer of 128 units). Stochastic heads use ``SEED``.
+
+    Raises:
+        ValueError: If ``name`` is not one of the three above.
+    """
     if name == "ridge":
         return make_pipeline(StandardScaler(),
                              RidgeCV(alphas=np.logspace(-1, 4, 26)))
@@ -96,7 +143,25 @@ def make_head(name: str):
     raise ValueError(name)
 
 
-def oof_predict(X, y, folds, head_name):
+def oof_predict(
+    X: np.ndarray,
+    y: np.ndarray,
+    folds: list[tuple[np.ndarray, np.ndarray]],
+    head_name: str,
+) -> np.ndarray:
+    """Out-of-fold predictions: fit on train folds, predict held-out.
+
+    Args:
+        X: Feature matrix ``[n, d]``.
+        y: Target vector ``[n]``.
+        folds: ``(train_idx, test_idx)`` pairs covering every patient
+            exactly once as a test index.
+        head_name: Head to fit per fold, see :func:`make_head`.
+
+    Returns:
+        Prediction vector ``[n]``; every entry comes from a model that
+        never saw that patient in training.
+    """
     pred = np.full(len(y), np.nan)
     for tr, te in folds:
         head = make_head(head_name)
@@ -105,7 +170,14 @@ def oof_predict(X, y, folds, head_name):
     return pred
 
 
-def finetune_last_block(tensors, y, folds, epochs=5, lr=1e-4, bs=32):
+def finetune_last_block(
+    tensors: np.ndarray,
+    y: np.ndarray,
+    folds: list[tuple[np.ndarray, np.ndarray]],
+    epochs: int = 5,
+    lr: float = 1e-4,
+    bs: int = 32,
+) -> np.ndarray:
     """Fine-tune the last DINOv2 block + linear head; OOF predictions.
 
     The frozen trunk (patch embed + blocks 0-10) is run once and its
@@ -151,10 +223,10 @@ def finetune_last_block(tensors, y, folds, epochs=5, lr=1e-4, bs=32):
         y_tr = torch.tensor((y[tr] - y_mean) / y_std, dtype=torch.float32)
         rng = np.random.default_rng(SEED + fold_i)
 
-        def forward(tok):
+        def forward(tok, block=block, norm=norm, head=head):
             return head(norm(block(tok))[:, 0]).squeeze(1)
 
-        for epoch in range(epochs):
+        for _epoch in range(epochs):
             block.train()
             perm = rng.permutation(len(tr))
             for j in range(0, len(tr), bs):
@@ -178,8 +250,14 @@ def finetune_last_block(tensors, y, folds, epochs=5, lr=1e-4, bs=32):
     return pred
 
 
-
-def attention_pool_adapter(tensors, y, folds, epochs=60, lr=1e-3, bs=32):
+def attention_pool_adapter(
+    tensors: np.ndarray,
+    y: np.ndarray,
+    folds: list[tuple[np.ndarray, np.ndarray]],
+    epochs: int = 60,
+    lr: float = 1e-3,
+    bs: int = 32,
+) -> np.ndarray:
     """Train an attention-pooling adapter over frozen DINOv2 patch tokens.
 
     A learned query attends over the 256 patch tokens; pooled features
@@ -228,7 +306,7 @@ def attention_pool_adapter(tensors, y, folds, epochs=60, lr=1e-3, bs=32):
         opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
         y_tr = torch.tensor((y[tr] - y_mean) / y_std, dtype=torch.float32)
         rng = np.random.default_rng(SEED + fold_i)
-        for epoch in range(epochs):
+        for _epoch in range(epochs):
             model.train()
             perm = rng.permutation(len(tr))
             for j in range(0, len(tr), bs):
@@ -240,7 +318,9 @@ def attention_pool_adapter(tensors, y, folds, epochs=60, lr=1e-3, bs=32):
                     tok[flip, 1:] = torch.flip(patches, dims=[2]) \
                         .reshape(-1, 256, 384)
                 loss = nn.functional.mse_loss(model(tok), y_tr[idx])
-                opt.zero_grad(); loss.backward(); opt.step()
+                opt.zero_grad()
+        loss.backward()
+        opt.step()
         model.eval()
         with torch.no_grad():
             outs = [model(tokens[te[j:j + bs]]).numpy()
@@ -252,17 +332,31 @@ def attention_pool_adapter(tensors, y, folds, epochs=60, lr=1e-3, bs=32):
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data-root", required=True)
-    ap.add_argument("--embeddings", default="results/embeddings.npz")
-    ap.add_argument("--skip-finetune", action="store_true")
+    ap.add_argument("--data-root", required=True,
+                    help="nsclc-radiomics dir with output/ feature tables")
+    ap.add_argument("--embeddings", default="results/embeddings.npz",
+                    help="embeddings .npz from finetune.extract_embeddings")
+    ap.add_argument("--risk-scores", default=None,
+                    help="CSV with PatientID and risk_clinical_plus_imaging "
+                         "(Cox model from oncology-agent); defaults to "
+                         "<data-root>/../medrax-gemini/cohort_risk_scores.csv")
+    ap.add_argument("--out-dir", default="results",
+                    help="output directory (default: %(default)s)")
+    ap.add_argument("--skip-finetune", action="store_true",
+                    help="skip last-block fine-tuning and the adapter")
     args = ap.parse_args()
     root = Path(args.data_root)
     z = np.load(args.embeddings)
     ids = [str(x) for x in z["patient_id"]]
     feats = pd.read_csv(root / "output" / "features_merged_clinical.csv") \
         .set_index("PatientID").loc[ids]
-    risk = pd.read_csv(root.parent / "medrax-gemini" / "cohort_risk_scores.csv") \
-        .set_index("PatientID").loc[ids]
+    risk_path = (Path(args.risk_scores) if args.risk_scores
+                 else root.parent / "medrax-gemini" / "cohort_risk_scores.csv")
+    if not risk_path.exists():
+        raise FileNotFoundError(
+            f"risk scores not found at {risk_path}; pass --risk-scores "
+            "with the Cox cohort_risk_scores.csv from oncology-agent")
+    risk = pd.read_csv(risk_path).set_index("PatientID").loc[ids]
     volume = feats["shape_volume_cm3"].to_numpy(float)
     log_vol = np.log10(volume)
     cox_pct = stats.rankdata(risk["risk_clinical_plus_imaging"]) / len(ids) * 100
@@ -329,11 +423,13 @@ def main() -> None:
         print("contour_attention_adapter",
               results["volume"]["contour_attention_adapter"], flush=True)
 
-    Path("results").mkdir(exist_ok=True)
-    preds.to_csv("results/oof_predictions.csv", index=False)
-    with open("results/summary.json", "w") as f:
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    preds.to_csv(out_dir / "oof_predictions.csv", index=False)
+    with open(out_dir / "summary.json", "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2)
-    print("wrote results/oof_predictions.csv, results/summary.json")
+    print(f"wrote {out_dir / 'oof_predictions.csv'}, "
+          f"{out_dir / 'summary.json'}")
 
 
 if __name__ == "__main__":

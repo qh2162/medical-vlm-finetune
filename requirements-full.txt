@@ -1,0 +1,8 @@
+# Full pipeline: pinned core plus DICOM I/O and PyTorch (DINOv2 via
+# torch.hub; weights are downloaded at runtime, not redistributed here).
+# Install the CPU wheel of torch if you have no GPU:
+#   pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+-r requirements.txt
+torch==2.5.1
+pydicom==3.0.1
+scikit-image==0.24.0

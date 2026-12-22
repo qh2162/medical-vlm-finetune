@@ -1,4 +1,17 @@
 __pycache__/
-*.pyc
-results/embeddings.npz
+*.py[cod]
+*.egg-info/
+build/
+dist/
 .venv/
+.tmp/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.DS_Store
+# 44 MB frozen embeddings + cached tensors; regenerate with
+# python -m finetune.extract_embeddings (see README, Reproducibility).
+results/embeddings.npz
+# Local DICOM / derived patient data must never be committed.
+*.dcm
+data/

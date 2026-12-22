@@ -19,7 +19,16 @@ IMAGENET_STD = np.array([0.229, 0.224, 0.225], np.float32)
 
 
 def to_tensor(rgb512: np.ndarray) -> np.ndarray:
-    """512 RGB uint8 -> normalized float32 CHW 224 (DINOv2 input)."""
+    """Convert a rendered slice to a DINOv2 input tensor.
+
+    Args:
+        rgb512: uint8 RGB image ``[512, 512, 3]`` from
+            ``finetune.render.largest_slice_rgb``.
+
+    Returns:
+        float32 array ``[3, 224, 224]``, resized bilinearly and
+        normalized with ImageNet mean/std.
+    """
     from PIL import Image
     img = Image.fromarray(rgb512).resize((224, 224), Image.BILINEAR)
     x = np.asarray(img, np.float32) / 255.0
@@ -31,8 +40,11 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-root", required=True,
                     help="nsclc-radiomics dir with data/dicom and output/")
-    ap.add_argument("--out", default="results/embeddings.npz")
-    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--out", default="results/embeddings.npz",
+                    help="output .npz path (default: %(default)s); "
+                         "gitignored, ~44 MB for 422 patients")
+    ap.add_argument("--limit", type=int, default=0,
+                    help="only process the first N patients (0 = all)")
     args = ap.parse_args()
     root = Path(args.data_root)
     feats = pd.read_csv(root / "output" / "features_merged_clinical.csv")

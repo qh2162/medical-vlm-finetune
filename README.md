@@ -1,6 +1,10 @@
 # Medical VLM Adaptation on a CPU Budget: Calibration, Frozen Encoders, and Partial Fine-Tuning
 
-Author: Qiao Huang (qh2162)
+[![CI](https://github.com/qh2162/medical-vlm-finetune/actions/workflows/ci.yml/badge.svg)](https://github.com/qh2162/medical-vlm-finetune/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
+
+Author: Qiao Huang ([qh2162](https://github.com/qh2162))
 
 Companion to [medical-vlm-eval](https://github.com/qh2162/medical-vlm-eval),
 [oncology-agent](https://github.com/qh2162/oncology-agent), and
@@ -16,7 +20,7 @@ adaptation is even possible without a GPU?**
 layer on the VLM's own outputs removes most of the bias (median ratio
 0.54 -> 1.00, MAE log10 0.32 -> 0.22, leave-one-out). Training on a
 frozen DINOv2 encoder over all 422 patients is well calibrated but
-ranks worse than the VLM from a single slice (rho 0.67-0.71); adding
+ranks worse than the VLM from a single slice (rho 0.67-0.70); adding
 deterministic contour measurements — counting the pixels of the red
 contour that was already in the VLM's input image — beats the VLM on
 every metric (rho 0.88, MAE log10 0.18, 81% within 2x). Partial
@@ -24,10 +28,69 @@ fine-tuning of the encoder's last block on CPU underperforms freezing
 it. Measurement beats intuition, and calibration beats fine-tuning at
 this scale.**
 
+## Contents
+
+- [Installation](#installation)
+- [Quickstart](#quickstart)
+- [Feasibility first](#feasibility-first)
+- [Methods](#methods)
+- [Results](#results)
+- [Limitations](#limitations)
+- [Data availability, ethics, and intended use](#data-availability-ethics-and-intended-use)
+- [Reproducibility](#reproducibility)
+- [Repository structure](#repository-structure)
+- [Related projects](#related-projects)
+- [Citation](#citation)
+- [License](#license)
+
+## Installation
+
+Requires Python 3.10 or newer. The core install (pinned versions in
+[`requirements.txt`](requirements.txt)) covers the tests, calibration,
+regression heads, figures, and the smoke reproduction — no PyTorch and
+no DICOM data needed:
+
+```bash
+git clone https://github.com/qh2162/medical-vlm-finetune.git
+cd medical-vlm-finetune
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+For the full pipeline (DICOM rendering, DINOv2 embedding extraction,
+partial fine-tuning), install the full requirements instead, which add
+PyTorch, pydicom, and scikit-image:
+
+```bash
+pip install -r requirements-full.txt
+# CPU-only PyTorch wheel (no GPU required for anything in this repo):
+# pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+```
+
+Development tooling (pytest, ruff) is pinned in
+[`requirements-dev.txt`](requirements-dev.txt); see
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Quickstart
+
+Verify the reported results from the committed per-patient predictions
+— no downloads, runs in seconds:
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+python scripts/reproduce.py   # recomputes every metric, regenerates figures
+pytest -q                     # unit + committed-results consistency tests
+```
+
+Expected output ends with `Smoke reproduction passed` and the headline
+table (contour geometry rho 0.88, MAE log10 0.18; VLM median ratio
+0.54 -> 1.00 after one-parameter calibration).
+
 ## Feasibility first
 
 Hardware: 4 throttled CPU cores, ~8 GB RAM, no GPU. Four routes were
-assessed before building (details in `docs/feasibility.md`):
+assessed before building (details in
+[`docs/feasibility.md`](docs/feasibility.md)):
 
 | Route | Verdict |
 |---|---|
@@ -39,11 +102,13 @@ assessed before building (details in `docs/feasibility.md`):
 ## Methods
 
 - Data: TCIA NSCLC-Radiomics, all 422 patients. Input per patient is
-  the largest-tumor axial slice rendered exactly as in medical-vlm-eval
+  the largest-tumor axial slice rendered exactly as in
+  [medical-vlm-eval](https://github.com/qh2162/medical-vlm-eval)
   (soft-tissue window, red GTV contour, 5 cm scale bar), plus a `raw`
   ablation without contour/scale bar. Ground truth: segmented tumor
   volume; secondary target: Cox clinical+imaging risk percentile from
-  oncology-agent; survival for C-index checks.
+  [oncology-agent](https://github.com/qh2162/oncology-agent); survival
+  for C-index checks.
 - Protocol: patient-level 5-fold CV stratified by volume quintile
   (seed 42). Every number below is out-of-fold. No patient appears in
   train and test of the same fold.
@@ -60,6 +125,16 @@ assessed before building (details in `docs/feasibility.md`):
   percentile, fitted on part of the 40 evaluated patients and tested
   held-out (leave-one-out and repeated 5-fold, 20 seeds).
 
+Example input (contour condition, patient LUNG1-281; more in
+[`examples/`](examples/)):
+
+![Example input slice: axial chest CT at the largest tumor slice, soft-tissue window, with a small red GTV contour in the right lung and a yellow 5 cm scale bar](examples/LUNG1-281.png)
+
+*Figure 0. The exact input the zero-shot VLM saw and the contour
+condition used here: largest-tumor axial slice, red GTV contour,
+5 cm scale bar. The contour-geometry baseline simply measures that
+red contour.*
+
 ## Results
 
 ### Volume prediction, all 422 patients, out-of-fold
@@ -68,14 +143,25 @@ assessed before building (details in `docs/feasibility.md`):
 |---|---|---|---|---|
 | Contour geometry + ridge | **0.88** | **0.18** | 0.95 | **81%** |
 | Embeddings + geometry + ridge | 0.89 | 0.19 | 0.95 | 78% |
-| Attention adapter (contour) | 0.71 | 0.28 | 1.04 | 63% |
+| Attention adapter (contour) | 0.70 | 0.28 | 1.04 | 63% |
 | Frozen embeddings + ridge (contour) | 0.67 | 0.31 | 0.90 | 56% |
 | Frozen embeddings + ridge (raw) | 0.46 | 0.37 | 0.85 | 51% |
 | Last-block fine-tune, 5 epochs (contour) | 0.37 | 0.40 | 0.87 | 46% |
 | Random forest / MLP heads (contour) | 0.49 / 0.53 | 0.38 / 0.40 | 0.80 / 0.70 | 47% / 42% |
 
-![Predicted vs measured volume](figures/pred_vs_measured_volume.png)
-![Method comparison](figures/method_comparison.png)
+![Two log-log scatter plots of out-of-fold predicted versus measured tumor volume for the frozen DINOv2 ridge head: left with contour input, points cluster tighter around the identity line; right with raw input, points are more dispersed and flatter](figures/pred_vs_measured_volume.png)
+
+*Figure 1. Out-of-fold predicted vs measured tumor volume (n = 422,
+log-log) for the frozen DINOv2-S + ridge head. Dashed: identity;
+dotted: 2x band. The red contour in the input (left) carries much of
+the signal; without it (right) predictions compress toward the mean.*
+
+![Grouped bar chart comparing ten volume-prediction methods by MAE in log10 volume and fraction of predictions within 2x of measured; contour-geometry methods have the lowest MAE and highest within-2x fraction, last-block fine-tuning the worst](figures/method_comparison.png)
+
+*Figure 2. Out-of-fold volume prediction by method (n = 422): MAE
+log10 (blue, lower is better) and fraction within 2x of measured
+(orange, higher is better). Deterministic contour geometry leads;
+partial fine-tuning trails.*
 
 Reading the table:
 
@@ -94,7 +180,7 @@ Reading the table:
   lr 1e-4 on 337 training patients per fold moves the last block
   enough to damage the representation without enough data/steps to
   rebuild it. The attention adapter, which cannot damage the encoder,
-  is the better parameter-efficient route here (rho 0.71).
+  is the better parameter-efficient route here (rho 0.70).
 
 ### Same-40 comparison against the zero-shot VLM
 
@@ -137,8 +223,12 @@ MAE 19.5 on n = 40) and below the full radiomics Cox model
 
 - Single-slice input caps volume accuracy; the contour-geometry method
   inherits the RTSTRUCT segmentation quality and would need an
-  automatic segmenter in deployment (see oncology-agent's segmentation
-  evaluation, median Dice 0.65 for a classical baseline).
+  automatic segmenter in deployment (see
+  [oncology-agent](https://github.com/qh2162/oncology-agent)'s
+  segmentation evaluation, median Dice 0.65 for a classical baseline).
+  In other words, the strongest method here measures a human-drawn
+  contour — it is a ceiling and a diagnostic, not a deployable
+  estimator.
 - DINOv2 is a natural-image encoder; a medical foundation encoder or
   multi-slice/3D input would likely rank better. The frozen-encoder
   numbers are a floor, not a ceiling.
@@ -150,21 +240,144 @@ MAE 19.5 on n = 40) and below the full radiomics Cox model
 - Calibration results rest on n = 40 from one cohort and one VLM;
   the correction factor itself will not transport to other models or
   sites without refitting — which is precisely why it must be cheap.
+- One cohort, one scanner mix, no external validation. Nothing here
+  estimates performance on other populations, acquisition protocols,
+  or tumor types.
 - Not clinical advice; research evaluation on public data only.
 
-## Reproduce
+## Data availability, ethics, and intended use
+
+- **Source data.** TCIA NSCLC-Radiomics (422 patients), CC BY-NC 3.0,
+  doi:[10.7937/K9/TCIA.2015.PF0M9REI](https://doi.org/10.7937/K9/TCIA.2015.PF0M9REI).
+  The data are public and de-identified; download them from TCIA under
+  that license. No DICOM data are redistributed in this repository —
+  only two rendered example slices ([`examples/`](examples/)),
+  aggregate metrics, and per-patient out-of-fold predictions keyed by
+  the public TCIA patient IDs
+  ([`results/oof_predictions.csv`](results/oof_predictions.csv)).
+- **Companion inputs.** The zero-shot VLM estimates calibrated here
+  come from
+  [medical-vlm-eval](https://github.com/qh2162/medical-vlm-eval)
+  (`results/eval_rows.csv`, n = 40); the Cox risk percentile target
+  comes from
+  [oncology-agent](https://github.com/qh2162/oncology-agent)
+  (`cohort_risk_scores.csv`). Neither file is copied into this repo.
+- **Model weights.** DINOv2-S weights are downloaded at runtime via
+  `torch.hub` from the upstream
+  [facebookresearch/dinov2](https://github.com/facebookresearch/dinov2)
+  repository under its license; they are not redistributed here.
+- **Ethics and intended use.** This is a methods comparison on public,
+  de-identified research data. It is not a medical device, makes no
+  diagnostic or prognostic claim, and must not be used for patient
+  care, triage, or treatment decisions. The contour-geometry result
+  in particular depends on expert segmentations being present in the
+  input image, which will not hold in a clinical workflow.
+
+## Reproducibility
+
+**Smoke check (no downloads).** One command verifies that the
+committed predictions reproduce every reported metric and regenerates
+both figures into `build/figures/`:
 
 ```bash
-pip install -r requirements.txt
-# render slices + extract frozen embeddings (needs NSCLC-Radiomics DICOM)
-python -m finetune.extract_embeddings --data-root /path/to/nsclc-radiomics
-python -m finetune.train_heads --data-root /path/to/nsclc-radiomics
-python -m finetune.calibrate_vlm --eval-rows /path/to/medical-vlm-eval/results/eval_rows.csv
-python -m finetune.figures
-python tests/test_smoke.py
+python scripts/reproduce.py
 ```
 
-Per-patient out-of-fold predictions: `results/oof_predictions.csv`;
-summaries: `results/summary.json`, `results/calibration.json`,
-`results/same40_comparison.json`. Example input slices: `examples/`.
-Data: TCIA NSCLC-Radiomics (CC BY-NC 3.0), doi:10.7937/K9/TCIA.2015.PF0M9REI.
+**Full pipeline (DICOM to results).** Needs the full requirements,
+the NSCLC-Radiomics download, and the two companion files above:
+
+```bash
+pip install -r requirements-full.txt
+python scripts/reproduce.py --full \
+    --data-root /path/to/nsclc-radiomics \
+    --eval-rows /path/to/medical-vlm-eval/results/eval_rows.csv \
+    --risk-scores /path/to/cohort_risk_scores.csv
+```
+
+That runs, in order: slice rendering + frozen embedding extraction
+(~20 min on 4 CPU cores), head/adapter/partial-FT training under the
+5-fold protocol (~30 min; adapter and last-block fine-tune dominate),
+VLM calibration, and figure generation. The individual steps can also
+be run directly:
+
+```bash
+python -m finetune.extract_embeddings --data-root /path/to/nsclc-radiomics
+python -m finetune.train_heads --data-root /path/to/nsclc-radiomics \
+    --risk-scores /path/to/cohort_risk_scores.csv
+python -m finetune.calibrate_vlm \
+    --eval-rows /path/to/medical-vlm-eval/results/eval_rows.csv
+python -m finetune.figures
+```
+
+**Seeds and environment.** All randomness is seeded: CV folds,
+random forest, and MLP use seed 42 (`SEED` in
+`finetune/train_heads.py`); the adapter and last-block fine-tune use
+`42 + fold_index` for both PyTorch and NumPy; calibration repeated
+5-fold uses seeds 0-19. Dependency versions are pinned in
+`requirements.txt` (core, verified on Python 3.12; CI also runs
+3.10) and `requirements-full.txt` (adds PyTorch/pydicom/scikit-image).
+CPU thread count is fixed at 4 in the training code.
+
+**Excluded artifact.** `results/embeddings.npz` (~44 MB: frozen
+embeddings plus cached 224x224 input tensors for both conditions) is
+gitignored and not committed; the extraction step above regenerates
+it. Everything else needed to check the numbers — per-patient
+out-of-fold predictions and the three summary JSON files — is
+committed under [`results/`](results/), and
+[`tests/test_results.py`](tests/test_results.py) asserts the summaries
+match the predictions.
+
+## Repository structure
+
+```
+finetune/
+  render.py             DICOM -> largest-tumor slice (contour / raw)
+  extract_embeddings.py frozen DINOv2-S embeddings + cached tensors
+  train_heads.py        heads, contour geometry, adapter, partial FT
+  calibrate_vlm.py      calibration layer on zero-shot VLM outputs
+  figures.py            regenerate figures from committed results
+scripts/reproduce.py    one-command smoke / full reproduction
+tests/                  unit, smoke, and committed-results tests
+results/                OOF predictions + summary JSON (embeddings excluded)
+figures/  examples/     README figures and example input slices
+docs/feasibility.md     why full VLM fine-tuning was ruled out on CPU
+```
+
+## Related projects
+
+- [medical-vlm-eval](https://github.com/qh2162/medical-vlm-eval) — the
+  zero-shot VLM evaluation this project adapts: same rendered slices,
+  same 40 patients, volume/risk impressions and their bias.
+- [oncology-agent](https://github.com/qh2162/oncology-agent) — the
+  imaging + Cox prognostic model behind the risk-percentile target,
+  and the segmentation baseline referenced in Limitations.
+- [procova-simulation](https://github.com/qh2162/procova-simulation) —
+  trial-design simulation asking what prognostic-covariate adjustment
+  (the risk score above) buys in sample size.
+
+## Citation
+
+If you use this software, please cite it (see also
+[`CITATION.cff`](CITATION.cff)):
+
+```bibtex
+@software{huang2026medicalvlmfinetune,
+  author  = {Huang, Qiao},
+  title   = {Medical VLM Adaptation on a CPU Budget: Calibration,
+             Frozen Encoders, and Partial Fine-Tuning},
+  year    = {2026},
+  version = {1.0.0},
+  url     = {https://github.com/qh2162/medical-vlm-finetune},
+  license = {MIT}
+}
+```
+
+Please also cite the source data: Aerts et al., *Data from
+NSCLC-Radiomics*, The Cancer Imaging Archive,
+doi:10.7937/K9/TCIA.2015.PF0M9REI.
+
+## License
+
+Code is released under the [MIT License](LICENSE). The NSCLC-Radiomics
+data remain under CC BY-NC 3.0 via TCIA, and DINOv2 weights under
+their upstream license; neither is redistributed here.

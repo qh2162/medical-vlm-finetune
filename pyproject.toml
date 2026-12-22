@@ -1,0 +1,65 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "medical-vlm-finetune"
+version = "1.0.0"
+description = "Calibration, frozen-encoder heads, and partial fine-tuning for medical VLM adaptation on a CPU budget (NSCLC-Radiomics)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "Qiao Huang" }]
+keywords = ["medical imaging", "vision-language model", "calibration", "DINOv2", "NSCLC", "reproducibility"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+]
+# Core dependencies: everything needed for the tests, the smoke
+# reproduction, calibration, heads, and figures. Exact pins verified
+# for the reported results are in requirements.txt.
+dependencies = [
+    "numpy>=1.26,<3",
+    "pandas>=2.0,<3",
+    "scipy>=1.11,<2",
+    "scikit-learn>=1.3,<2",
+    "Pillow>=10.0,<12",
+    "matplotlib>=3.8,<4",
+]
+
+[project.optional-dependencies]
+# Full pipeline: DICOM rendering and DINOv2 embedding extraction /
+# partial fine-tuning. Heavy; not needed for tests or the smoke check.
+full = [
+    "torch>=2.0,<3",
+    "pydicom>=2.4,<4",
+    "scikit-image>=0.21,<1",
+]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.8",
+    "PyYAML>=6.0",
+]
+
+[project.urls]
+Repository = "https://github.com/qh2162/medical-vlm-finetune"
+
+[tool.setuptools]
+packages = ["finetune"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 88
+extend-exclude = [".venv", "results", "figures", "examples"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = [
+    # Broad except is intentional in the DICOM batch loops: one bad
+    # patient must not abort a 422-patient extraction run.
+    "BLE001",
+]

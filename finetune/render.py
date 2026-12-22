@@ -17,8 +17,27 @@ from pathlib import Path
 import numpy as np
 
 
-def load_volume_and_mask(dicom_dir: Path, series_list_csv: Path, patient_id: str):
-    """Return (volume HU [row, col, z], mask bool, pixel_spacing, dz)."""
+def load_volume_and_mask(
+    dicom_dir: Path, series_list_csv: Path, patient_id: str
+) -> tuple[np.ndarray, np.ndarray, list[float], float]:
+    """Load one patient's CT volume and GTV mask from DICOM.
+
+    Args:
+        dicom_dir: Directory holding one sub-directory per series UID.
+        series_list_csv: TCIA series list with ``PatientID``,
+            ``Modality``, and ``SeriesInstanceUID`` columns.
+        patient_id: Patient to load, e.g. ``"LUNG1-001"``.
+
+    Returns:
+        ``(volume, mask, pixel_spacing, dz)`` where ``volume`` is HU as
+        float32 ``[row, col, z]``, ``mask`` is the boolean GTV mask of
+        the same shape, ``pixel_spacing`` is ``[row_mm, col_mm]``, and
+        ``dz`` is the median slice spacing in mm.
+
+    Raises:
+        FileNotFoundError: If the patient has no CT/RTSTRUCT series in
+            the list, or the DICOM files are missing on disk.
+    """
     import pydicom
     from skimage.draw import polygon as draw_polygon
 
@@ -68,9 +87,32 @@ def load_volume_and_mask(dicom_dir: Path, series_list_csv: Path, patient_id: str
     return vol, mask, ps, abs(dz)
 
 
-def largest_slice_rgb(vol, mask, ps, condition: str = "contour",
-                      size: int = 512) -> np.ndarray:
-    """Largest-tumor-area axial slice as uint8 RGB [size, size, 3]."""
+def largest_slice_rgb(
+    vol: np.ndarray,
+    mask: np.ndarray,
+    ps: list[float],
+    condition: str = "contour",
+    size: int = 512,
+) -> np.ndarray:
+    """Render the largest-tumor-area axial slice as uint8 RGB.
+
+    Args:
+        vol: HU volume ``[row, col, z]`` from :func:`load_volume_and_mask`.
+        mask: Boolean GTV mask of the same shape.
+        ps: Pixel spacing ``[row_mm, col_mm]`` (for the scale bar).
+        condition: ``"contour"`` (red GTV outline + 5 cm scale bar, as
+            shown to the zero-shot VLM) or ``"raw"`` (windowed slice
+            only).
+        size: Output height/width in pixels.
+
+    Returns:
+        uint8 array ``[size, size, 3]``, soft-tissue windowed
+        (WL 40 / WW 400).
+
+    Raises:
+        ValueError: If ``condition`` is neither ``"contour"`` nor
+            ``"raw"``.
+    """
     from PIL import Image, ImageDraw
     from scipy import ndimage
 

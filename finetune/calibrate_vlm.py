@@ -25,8 +25,29 @@ from sklearn.model_selection import KFold, LeaveOneOut
 from .train_heads import volume_metrics
 
 
-def fit_predict(method, x_tr, y_tr, x_te):
-    """x, y are log10 volumes (VLM estimate, ground truth)."""
+def fit_predict(
+    method: str,
+    x_tr: np.ndarray,
+    y_tr: np.ndarray,
+    x_te: np.ndarray,
+) -> np.ndarray:
+    """Fit a calibration correction on train pairs, apply it to test.
+
+    Args:
+        method: ``"raw"`` (identity), ``"multiplicative"`` (one
+            parameter: median log10 offset), ``"log_linear"`` (linear
+            regression in log10 space), or ``"isotonic"`` (isotonic
+            regression in log10 space, clipped outside the train range).
+        x_tr: VLM-estimated log10 volumes (cm3) for training patients.
+        y_tr: Measured log10 volumes (cm3) for training patients.
+        x_te: VLM-estimated log10 volumes to correct.
+
+    Returns:
+        Corrected log10 volumes, same shape as ``x_te``.
+
+    Raises:
+        ValueError: If ``method`` is not one of the four above.
+    """
     if method == "raw":
         return x_te.copy()
     if method == "multiplicative":
@@ -44,6 +65,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--eval-rows", required=True,
                     help="medical-vlm-eval results/eval_rows.csv")
+    ap.add_argument("--out", default="results/calibration.json",
+                    help="output JSON path (default: %(default)s)")
     args = ap.parse_args()
     df = pd.read_csv(args.eval_rows)
     gt = df["shape_volume_cm3"].to_numpy(float)
@@ -97,10 +120,11 @@ def main() -> None:
         }
         print("risk", name, out["risk"][name], flush=True)
 
-    Path("results").mkdir(exist_ok=True)
-    with open("results/calibration.json", "w") as f:
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_path, "w", encoding="utf-8") as f:
         json.dump(out, f, indent=2)
-    print("wrote results/calibration.json")
+    print(f"wrote {out_path}")
 
 
 if __name__ == "__main__":
