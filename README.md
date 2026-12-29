@@ -28,6 +28,11 @@ fine-tuning of the encoder's last block on CPU underperforms freezing
 it. Measurement beats intuition, and calibration beats fine-tuning at
 this scale.**
 
+**Scope.** Despite the repository name, this is not full multimodal
+VLM fine-tuning: it adapts a vision encoder (frozen DINOv2 heads, an
+attention adapter, and last-block partial fine-tuning) plus a
+calibration layer on VLM outputs.
+
 ## Contents
 
 - [Installation](#installation)
@@ -106,9 +111,15 @@ assessed before building (details in
   [medical-vlm-eval](https://github.com/qh2162/medical-vlm-eval)
   (soft-tissue window, red GTV contour, 5 cm scale bar), plus a `raw`
   ablation without contour/scale bar. Ground truth: segmented tumor
-  volume; secondary target: Cox clinical+imaging risk percentile from
-  [oncology-agent](https://github.com/qh2162/oncology-agent); survival
-  for C-index checks.
+  volume; secondary target: percentile of the cross-fitted
+  out-of-fold Cox clinical+imaging score from
+  [procova-simulation](https://github.com/qh2162/procova-simulation)
+  (`results/oof_scores.csv`, `score_combined`, pooled OOF C-index
+  0.606); survival for C-index checks. The target is itself
+  out-of-fold, so no held-out patient's outcome enters it through Cox
+  training. (An earlier version used full-cohort apparent Cox scores
+  as the target; that leaked held-out outcomes into the target and was
+  replaced — risk-head numbers below are from the OOF target.)
 - Protocol: patient-level 5-fold CV stratified by volume quintile
   (seed 42). Every number below is out-of-fold. No patient appears in
   train and test of the same fold.
@@ -220,8 +231,9 @@ out-of-fold from the 422-patient CV):
 | Log-log linear | 0.24 | 1.04 | 68% |
 
 Repeated 5-fold agrees (multiplicative MAE 0.228 +/- 0.005). The risk
-percentile impression also improves under affine correction
-(MAE 19.5 -> 16.8 percentile points, LOO), though its ranking is
+percentile impression also improves under affine correction against
+the cross-fitted OOF Cox percentile
+(MAE 18.7 -> 16.3 percentile points, LOO), though its ranking is
 unchanged in expectation — calibration fixes scale, not ordering.
 Practical implication: **if you must use a VLM as a measurement
 device, budget 30-40 labeled cases for a calibration layer before
@@ -229,11 +241,12 @@ budgeting anything for fine-tuning.**
 
 ### Risk prediction (secondary)
 
-Ridge on contour embeddings predicts the Cox risk percentile with
-rho 0.64, MAE 18.3 points, survival C-index 0.56 (raw input: rho 0.46,
-C-index 0.55). Comparable to the VLM's risk impression (rho 0.64,
-MAE 19.5 on n = 40) and below the full radiomics Cox model
-(C-index 0.608) — a single slice is not a prognostic model.
+Ridge on contour embeddings predicts the cross-fitted OOF Cox risk
+percentile with rho 0.63, MAE 18.4 points, survival C-index 0.56
+(raw input: rho 0.46, MAE 21.5, C-index 0.55). Comparable to the
+VLM's risk impression against the same OOF percentile (rho 0.63,
+MAE 18.7 on n = 40) and below the full radiomics Cox model
+(CV C-index 0.608) — a single slice is not a prognostic model.
 
 ## Limitations
 
@@ -280,9 +293,10 @@ MAE 19.5 on n = 40) and below the full radiomics Cox model
   come from
   [medical-vlm-eval](https://github.com/qh2162/medical-vlm-eval)
   (`results/eval_rows.csv`, n = 40); the Cox risk percentile target
-  comes from
-  [oncology-agent](https://github.com/qh2162/oncology-agent)
-  (`cohort_risk_scores.csv`). Neither file is copied into this repo.
+  is the cross-fitted out-of-fold score from
+  [procova-simulation](https://github.com/qh2162/procova-simulation)
+  (`results/oof_scores.csv`, `score_combined`). Neither file is copied
+  into this repo.
 - **Model weights.** DINOv2-S weights are downloaded at runtime via
   `torch.hub` from the upstream
   [facebookresearch/dinov2](https://github.com/facebookresearch/dinov2)
@@ -312,7 +326,7 @@ pip install -r requirements-full.txt
 python scripts/reproduce.py --full \
     --data-root /path/to/nsclc-radiomics \
     --eval-rows /path/to/medical-vlm-eval/results/eval_rows.csv \
-    --risk-scores /path/to/cohort_risk_scores.csv
+    --risk-scores /path/to/procova-simulation/results/oof_scores.csv
 ```
 
 That runs, in order: slice rendering + frozen embedding extraction
@@ -324,9 +338,10 @@ be run directly:
 ```bash
 python -m finetune.extract_embeddings --data-root /path/to/nsclc-radiomics
 python -m finetune.train_heads --data-root /path/to/nsclc-radiomics \
-    --risk-scores /path/to/cohort_risk_scores.csv
+    --risk-scores /path/to/procova-simulation/results/oof_scores.csv
 python -m finetune.calibrate_vlm \
-    --eval-rows /path/to/medical-vlm-eval/results/eval_rows.csv
+    --eval-rows /path/to/medical-vlm-eval/results/eval_rows.csv \
+    --risk-scores /path/to/procova-simulation/results/oof_scores.csv
 python -m finetune.figures
 ```
 

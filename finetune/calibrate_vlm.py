@@ -22,7 +22,7 @@ from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LinearRegression
 from sklearn.model_selection import KFold, LeaveOneOut
 
-from .train_heads import volume_metrics
+from .train_heads import load_oof_risk_percentile, volume_metrics
 
 
 def fit_predict(
@@ -67,6 +67,12 @@ def main() -> None:
                     help="medical-vlm-eval results/eval_rows.csv")
     ap.add_argument("--out", default="results/calibration.json",
                     help="output JSON path (default: %(default)s)")
+    ap.add_argument("--risk-scores", default=None,
+                    help="cross-fitted OOF scores CSV (procova-simulation "
+                         "results/oof_scores.csv); when given, the risk "
+                         "reference percentile is recomputed from "
+                         "score_combined instead of the eval-rows "
+                         "cox_percentile column")
     args = ap.parse_args()
     df = pd.read_csv(args.eval_rows)
     gt = df["shape_volume_cm3"].to_numpy(float)
@@ -99,8 +105,23 @@ def main() -> None:
         }
         print(method, out["volume"][method], flush=True)
 
-    # risk percentile: affine correction, LOO
-    cox = df["cox_percentile"].to_numpy(float)
+    # risk percentile: affine correction, LOO. Reference is the
+    # cross-fitted OOF Cox percentile when --risk-scores is given;
+    # the eval-rows cox_percentile column derives from full-cohort
+    # apparent scores and is kept only as a legacy fallback.
+    if args.risk_scores:
+        cox = load_oof_risk_percentile(
+            Path(args.risk_scores),
+            [str(x) for x in df["PatientID"]])
+        out["risk_target"] = {
+            "source": "procova-simulation results/oof_scores.csv",
+            "column": "score_combined",
+            "definition": "percentile of cross-fitted out-of-fold "
+                          "clinical+imaging Cox score within the "
+                          "422-patient cohort",
+        }
+    else:
+        cox = df["cox_percentile"].to_numpy(float)
     impression = df["vlm_risk_percentile_0to100"].to_numpy(float)
     for name, fn in (("raw", lambda a, b, c: c),
                      ("affine", None)):

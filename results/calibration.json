@@ -56,20 +56,25 @@
   },
   "risk": {
     "raw": {
-      "mae_percentile_points": 19.475710900473935,
-      "spearman": 0.6390047357682983,
+      "mae_percentile_points": 18.673578199052134,
+      "spearman": 0.6283020992487754,
       "pred_range": [
         40.0,
         75.0
       ]
     },
     "affine": {
-      "mae_percentile_points": 16.75403362975021,
-      "spearman": 0.5183864915572233,
+      "mae_percentile_points": 16.296402265772155,
+      "spearman": 0.5150093808630395,
       "pred_range": [
-        12.425330138419497,
-        82.05743489025875
+        13.427798643286586,
+        84.21565927074695
       ]
     }
+  },
+  "risk_target": {
+    "source": "procova-simulation results/oof_scores.csv",
+    "column": "score_combined",
+    "definition": "percentile of cross-fitted out-of-fold clinical+imaging Cox score within the 422-patient cohort"
   }
 }

@@ -12,13 +12,14 @@ regenerates both figures from the committed results into
 ``build/figures/`` (the committed ``figures/`` are left untouched).
 
 Full mode (needs the NSCLC-Radiomics DICOM data, the companion
-medical-vlm-eval rows, the oncology-agent Cox risk scores, and the
+medical-vlm-eval rows, the procova-simulation cross-fitted OOF scores,
+and the
 full requirements including PyTorch)::
 
     python scripts/reproduce.py --full \
         --data-root /path/to/nsclc-radiomics \
         --eval-rows /path/to/medical-vlm-eval/results/eval_rows.csv \
-        --risk-scores /path/to/cohort_risk_scores.csv
+        --risk-scores /path/to/procova-simulation/results/oof_scores.csv
 
 runs embedding extraction (writes ``results/embeddings.npz``, ~44 MB,
 gitignored and therefore not committed), head/adapter/partial-FT
@@ -130,7 +131,8 @@ def full(data_root: str, eval_rows: str, risk_scores: str | None) -> int:
          "--data-root", data_root]
         + (["--risk-scores", risk_scores] if risk_scores else []),
         [sys.executable, "-m", "finetune.calibrate_vlm",
-         "--eval-rows", eval_rows],
+         "--eval-rows", eval_rows]
+        + (["--risk-scores", risk_scores] if risk_scores else []),
         [sys.executable, "-m", "finetune.figures"],
     ]
     for cmd in steps:
@@ -155,8 +157,9 @@ def main() -> int:
                     help="medical-vlm-eval results/eval_rows.csv "
                          "(required with --full)")
     ap.add_argument("--risk-scores",
-                    help="oncology-agent cohort_risk_scores.csv "
-                         "(optional; see finetune.train_heads --help)")
+                    help="procova-simulation results/oof_scores.csv "
+                         "(cross-fitted OOF scores; optional, see "
+                         "finetune.train_heads --help)")
     ap.add_argument("--figures-dir", default=str(ROOT / "build" / "figures"),
                     help="where smoke mode writes regenerated figures "
                          "(default: build/figures)")

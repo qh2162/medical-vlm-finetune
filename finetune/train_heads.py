@@ -4,9 +4,12 @@ Protocol (prespecified):
 - Patient-level 5-fold CV, stratified by tumor-volume quintile, seed 42.
   Every reported number is out-of-fold (OOF); no patient is in train and
   test of the same fold.
-- Targets: log10 tumor volume (primary), Cox clinical+imaging risk
-  percentile (secondary). Survival C-index of the OOF risk predictions
-  is reported as a downstream check.
+- Targets: log10 tumor volume (primary), cross-fitted out-of-fold Cox
+  clinical+imaging risk percentile (secondary; procova-simulation
+  ``results/oof_scores.csv``, ``score_combined``). The risk target must
+  itself be out-of-fold: a full-cohort (apparent) Cox score would leak
+  held-out outcomes into the target. Survival C-index of the OOF risk
+  predictions is reported as a downstream check.
 - Heads on frozen embeddings: ridge (alpha by inner CV), random forest,
   MLP. Conditions: contour input (same image the zero-shot VLM saw) and
   raw input (no contour/scale bar).
@@ -330,6 +333,36 @@ def attention_pool_adapter(
     return pred
 
 
+def load_oof_risk_percentile(path: Path, ids: list[str]) -> np.ndarray:
+    """Load cross-fitted Cox scores and return cohort percentiles.
+
+    Args:
+        path: CSV with ``PatientID`` and ``score_combined`` columns
+            (procova-simulation ``results/oof_scores.csv``).
+        ids: Patient IDs in the order percentiles are needed.
+
+    Returns:
+        Percentile (rank within the full file cohort, 0-100) per id.
+
+    Raises:
+        ValueError: If ``score_combined`` is absent (e.g. a legacy
+            full-cohort apparent-score file) or an id is missing.
+    """
+    risk = pd.read_csv(path)
+    if "score_combined" not in risk.columns:
+        raise ValueError(
+            f"{path} has no score_combined column; pass the cross-fitted "
+            "oof_scores.csv from procova-simulation, not full-cohort "
+            "apparent Cox scores")
+    risk = risk.set_index("PatientID")
+    missing = [i for i in ids if i not in risk.index]
+    if missing:
+        raise ValueError(f"{path} is missing {len(missing)} patient IDs")
+    pct = stats.rankdata(risk["score_combined"]) / len(risk) * 100
+    by_id = dict(zip(risk.index.astype(str), pct, strict=True))
+    return np.array([by_id[i] for i in ids], dtype=float)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-root", required=True,
@@ -337,9 +370,11 @@ def main() -> None:
     ap.add_argument("--embeddings", default="results/embeddings.npz",
                     help="embeddings .npz from finetune.extract_embeddings")
     ap.add_argument("--risk-scores", default=None,
-                    help="CSV with PatientID and risk_clinical_plus_imaging "
-                         "(Cox model from oncology-agent); defaults to "
-                         "<data-root>/../medrax-gemini/cohort_risk_scores.csv")
+                    help="cross-fitted OOF scores CSV with PatientID and "
+                         "score_combined (procova-simulation "
+                         "results/oof_scores.csv); defaults to "
+                         "<data-root>/../procova-simulation-repo/"
+                         "results/oof_scores.csv")
     ap.add_argument("--out-dir", default="results",
                     help="output directory (default: %(default)s)")
     ap.add_argument("--skip-finetune", action="store_true",
@@ -351,22 +386,29 @@ def main() -> None:
     feats = pd.read_csv(root / "output" / "features_merged_clinical.csv") \
         .set_index("PatientID").loc[ids]
     risk_path = (Path(args.risk_scores) if args.risk_scores
-                 else root.parent / "medrax-gemini" / "cohort_risk_scores.csv")
+                 else root.parent / "procova-simulation-repo"
+                 / "results" / "oof_scores.csv")
     if not risk_path.exists():
         raise FileNotFoundError(
-            f"risk scores not found at {risk_path}; pass --risk-scores "
-            "with the Cox cohort_risk_scores.csv from oncology-agent")
-    risk = pd.read_csv(risk_path).set_index("PatientID").loc[ids]
+            f"OOF risk scores not found at {risk_path}; pass "
+            "--risk-scores with procova-simulation results/oof_scores.csv")
     volume = feats["shape_volume_cm3"].to_numpy(float)
     log_vol = np.log10(volume)
-    cox_pct = stats.rankdata(risk["risk_clinical_plus_imaging"]) / len(ids) * 100
+    cox_pct = load_oof_risk_percentile(risk_path, ids)
     times = feats["Survival.time"].to_numpy(float)
     events = feats["deadstatus.event"].to_numpy(float)
     quintile = pd.qcut(volume, 5, labels=False)
     folds = list(StratifiedKFold(5, shuffle=True, random_state=SEED)
                  .split(np.zeros(len(ids)), quintile))
 
-    results: dict = {"n": len(ids), "seed": SEED, "volume": {}, "risk": {}}
+    results: dict = {"n": len(ids), "seed": SEED, "volume": {}, "risk": {},
+                     "risk_target": {
+                         "source": "procova-simulation results/oof_scores.csv",
+                         "column": "score_combined",
+                         "definition": "percentile of cross-fitted "
+                                       "out-of-fold clinical+imaging Cox "
+                                       "score within the 422-patient cohort",
+                     }}
     preds = pd.DataFrame({"PatientID": ids, "gt_volume_cm3": volume,
                           "cox_percentile": cox_pct,
                           "survival_days": times, "event": events})
