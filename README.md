@@ -176,10 +176,26 @@ Reading the table:
   method here.** Counting contour pixels is not learning; it is what
   the segmentation already knows. This is the quantitative version of
   the series' thesis: tools measure, models communicate.
-- **Partial fine-tuning hurt** at this budget (rho 0.37): 5 epochs at
-  lr 1e-4 on 337 training patients per fold moves the last block
-  enough to damage the representation without enough data/steps to
-  rebuild it. The attention adapter, which cannot damage the encoder,
+- **Partial fine-tuning was the worst contour-input method** at this
+  budget (rho 0.37, MAE log10 0.40, 46% within 2x, vs rho 0.67 for
+  the frozen-encoder ridge head on the same folds). The measured
+  configuration (`finetune/train_heads.py`, `results/summary.json`):
+  last DINOv2-S block + final norm + linear head, AdamW lr 1e-4
+  (weight decay 1e-4), batch size 32, 5 epochs — 55 optimizer
+  steps per fold — with horizontal-flip augmentation, under the same
+  patient-level 5-fold CV as every other method (volume-quintile
+  stratified, seed 42; 337-338 training / 84-85 held-out patients per
+  fold, n = 422 out-of-fold). Only this single lr/epoch setting was
+  run, and no training-split metric, learning-rate or epoch sweep, or
+  representation probe is reported, so the mechanism is not measured
+  here. *Inference, not a measured finding:* the result is consistent
+  with a small training set (337-338 patients) and few steps
+  (55 per fold) being enough to disturb the pretrained last-block
+  representation — overfitting to the training fold and/or
+  catastrophic forgetting of pretrained features — without enough
+  data or steps to rebuild a better one; under-training at this
+  lr/epoch budget cannot be ruled out from the reported numbers
+  either. The attention adapter, which cannot damage the encoder,
   is the better parameter-efficient route here (rho 0.70).
 
 ### Same-40 comparison against the zero-shot VLM
@@ -243,6 +259,11 @@ MAE 19.5 on n = 40) and below the full radiomics Cox model
 - One cohort, one scanner mix, no external validation. Nothing here
   estimates performance on other populations, acquisition protocols,
   or tumor types.
+- The 422-patient comparison uses a single CV split (seed 42) and
+  reports point estimates without confidence intervals, and partial
+  fine-tuning was run at a single lr/epoch setting (see above);
+  small differences between methods, and the fine-tuning mechanism,
+  should not be over-interpreted.
 - Not clinical advice; research evaluation on public data only.
 
 ## Data availability, ethics, and intended use
