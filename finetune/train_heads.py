@@ -381,7 +381,7 @@ def main() -> None:
                     help="skip last-block fine-tuning and the adapter")
     args = ap.parse_args()
     root = Path(args.data_root)
-    z = np.load(args.embeddings)
+    z = np.load(args.embeddings, allow_pickle=False)
     ids = [str(x) for x in z["patient_id"]]
     feats = pd.read_csv(root / "output" / "features_merged_clinical.csv") \
         .set_index("PatientID").loc[ids]
