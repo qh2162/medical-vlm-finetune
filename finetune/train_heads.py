@@ -173,6 +173,18 @@ def oof_predict(
     return pred
 
 
+def fold_target_stats(
+    y: np.ndarray, tr: np.ndarray
+) -> tuple[float, float]:
+    """Target normalization statistics from training-fold targets only.
+
+    Held-out targets must not influence training normalization or the
+    inverse transform, so mean/std are computed on ``y[tr]`` inside
+    each outer fold (population std, ddof=0, as before).
+    """
+    return float(y[tr].mean()), float(y[tr].std())
+
+
 def finetune_last_block(
     tensors: np.ndarray,
     y: np.ndarray,
@@ -214,8 +226,8 @@ def finetune_last_block(
     print(f"  cached trunk tokens {tuple(tokens.shape)}", flush=True)
 
     pred = np.full(len(y), np.nan)
-    y_mean, y_std = float(y.mean()), float(y.std())
     for fold_i, (tr, te) in enumerate(folds):
+        y_mean, y_std = fold_target_stats(y, tr)
         torch.manual_seed(SEED + fold_i)
         block = copy.deepcopy(backbone.blocks[-1])
         norm = copy.deepcopy(backbone.norm)
@@ -302,8 +314,8 @@ def attention_pool_adapter(
             return self.mlp(torch.cat([tok[:, 0], pooled], dim=1)).squeeze(1)
 
     pred = np.full(len(y), np.nan)
-    y_mean, y_std = float(y.mean()), float(y.std())
     for fold_i, (tr, te) in enumerate(folds):
+        y_mean, y_std = fold_target_stats(y, tr)
         torch.manual_seed(SEED + fold_i)
         model = Adapter()
         opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
@@ -322,8 +334,8 @@ def attention_pool_adapter(
                         .reshape(-1, 256, 384)
                 loss = nn.functional.mse_loss(model(tok), y_tr[idx])
                 opt.zero_grad()
-        loss.backward()
-        opt.step()
+                loss.backward()
+                opt.step()
         model.eval()
         with torch.no_grad():
             outs = [model(tokens[te[j:j + bs]]).numpy()
