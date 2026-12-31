@@ -31,9 +31,14 @@ All four must pass; CI runs the same commands on Python 3.10 and 3.12.
 
 ## Guidelines
 
-- **Keep the protocol honest.** Every reported number is out-of-fold
-  with patient-level splits (seed 42). Do not tune on test folds, and
-  state the seed and split for any new result.
+- **Keep the protocol honest.** Study A volume numbers are
+  out-of-fold with patient-level splits (seed 42); historical
+  risk-head numbers are methodologically compromised by
+  teacher-target leakage (see README correction) and must not be
+  presented as clean out-of-fold estimates. Do not tune on test
+  folds, and state the seed and split for any new result. CI covers
+  core tests and the smoke reproduction only — not PyTorch/DICOM
+  pipelines or the `medical_vqa/` GPU study.
 - **Update results and README together.** If a change alters a number,
   regenerate the relevant file under `results/` and update the README
   table in the same pull request. `tests/test_results.py` checks the

@@ -83,11 +83,14 @@ SLAKE overall 0.577 and VQA-RAD overall 0.555 (REPORT.md Section
 | SLAKE LoRA frozen, rerun (B1, cloud GPU) | 0.853 | 0.822 | 0.834 | 1061 |
 | SLAKE LoRA + projector unfrozen (B2) | 0.868 | 0.833 | 0.847 | 1061 |
 
-- SLAKE LoRA vs zero-shot: **+25.7 overall points** as an aggregate
-  difference at matched locked resolution (0.834 vs 0.577; no paired
-  CI is retained for this contrast). Closed accuracy 0.858 matches
-  the published
-  LLaVA-Med 7B number (0.853) at less than half the model size;
+- SLAKE LoRA vs zero-shot: an observed aggregate difference of
+  **+25.7 overall points** at matched locked resolution (0.834 vs
+  0.577; no paired CI is retained for this contrast, and the test
+  set was reused during development — see Limitations). Closed
+  accuracy 0.858 is numerically close to the published
+  LLaVA-Med 7B number (0.853) at less than half the model size
+  (different protocol/selection history; not an established
+  equivalence);
   open recall 0.819 vs LLaVA-Med 0.831.
 - VQA-RAD LoRA: +7.0 overall points; closed 0.798 vs LLaVA-Med 0.842.
 - Format-constrained prompting: neutral on VQA-RAD (0.564 -> 0.563),
@@ -108,8 +111,10 @@ SLAKE overall 0.577 and VQA-RAD overall 0.555 (REPORT.md Section
   distribution instead of moving finding priors. Vision-tower
   unfreezing is cut on this evidence.
 - Projector unfreezing on SLAKE (B2, single variable vs the B1
-  cloud GPU rerun, which reproduced the archived B1 overall
-  exactly at 0.8340): overall 0.8466 vs 0.8340, paired delta
+  cloud GPU rerun, whose overall matched the archived B1 overall
+  at 0.8340 — category-level values differed, so this is overall
+  agreement, not exact reproduction): overall 0.8466 vs 0.8340,
+  paired delta
   +0.0126 [95% CI -0.0019, +0.0280], McNemar p=0.3269 — below
   the pre-registered +2-point bar with CI including 0, verdict
   **NO WIN**. But no B4 harm signal appeared: Yes-gap -0.011
@@ -160,9 +165,12 @@ unchanged.
   (per-device 1 x accumulation 16 on a 16GB T4; 4x4 and 2x8 both
   CUDA-OOM — the 2x8 failure was deterministic at an epoch-boundary
   batch in cross_entropy), fp16, cutoff_len 1024.
-- Official splits only. VQA-RAD train pool 1,797 QA (1,608 train +
-  189 image-grouped validation carve-out), test 451. SLAKE English:
-  train 4,918 QA / 450 images, val 1,053 / 96, test 1,061 / 96.
+- Official splits only, as converted in-job. VQA-RAD train pool
+  1,797 QA (1,608 train + 189 image-grouped validation carve-out),
+  test 451. SLAKE English: train 4,918 QA / 450 images, val
+  1,053 / 96, test 1,061 / 96 (distinct-image counts asserted
+  in-job; conversion report and image lists were not retained, so
+  image-level split integrity is unverified — see Limitations).
 - Eval: closed exact match, open token recall + exact match,
   open/closed/overall separately, bootstrap 95% CIs, per-category
   breakdown, Yes-gap (predicted-yes vs gold yes rate). Dual-track
@@ -224,6 +232,30 @@ rank, lr, resolution tiers) were not run and have no config here.
 
 ## Limitations
 
+- **Repeated test-set access / post-selection scores.** The SLAKE
+  test set received at least nine full evaluations and VQA-RAD at
+  least seven during development; prompt choice, resolution lock,
+  category guardrails, arm cuts, and the frozen-recipe
+  recommendation were informed by test results. Reported scores
+  (including B1 0.8340) are therefore post-selection observed
+  differences, not pristine held-out estimates, and no untouched
+  confirmatory test remains in this study. Checkpoint selection
+  for GRPO used validation only. The B2 and GRPO **NO WIN**
+  verdicts are preserved unchanged; clustering/reuse caveats only
+  widen uncertainty around differences whose CIs already include 0.
+- **Image-level split integrity unverified.** No raw data,
+  converted splits, conversion report, or image identifiers were
+  retained with the prediction files, so SLAKE image overlap,
+  exact cross-split duplicates, and near-duplicates (adjacent
+  slices/patients) cannot be verified from retained artifacts.
+  Official splits and in-job distinct-image counts (450/96/96) are
+  consistent with image-disjoint splits but do not prove it;
+  image-disjoint would still not imply patient-disjoint. The
+  converter has no cross-split overlap guard. Bootstrap CIs are
+  question-level; image-clustered CIs cannot be computed from
+  retained artifacts (predictions carry no image field) and would
+  be wider (1,061 questions on 96 images). No clustered interval
+  is reported rather than fabricating one.
 - VQA-RAD's official split is question-level: images appear in both
   train and test. Numbers are reported for comparability with
   published work; an image-disjoint split would be stricter.

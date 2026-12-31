@@ -19,11 +19,15 @@ adaptation is even possible without a GPU?**
 **Headline: the cheapest adaptation wins. A one-parameter calibration
 layer on the VLM's own outputs removes most of the bias (median ratio
 0.54 -> 1.00, MAE log10 0.32 -> 0.22, leave-one-out). Training on a
-frozen DINOv2 encoder over all 422 patients is well calibrated but
-ranks worse than the VLM from a single slice (rho 0.67-0.70); adding
+frozen DINOv2 encoder over all 422 patients has median ratio near 1
+(0.90 contour / 0.85 raw; median-only, not a full calibration
+assessment) but ranks worse than the VLM from a single slice (rho 0.67-0.70); adding
 deterministic contour measurements — counting the pixels of the red
-contour that was already in the VLM's input image — beats the VLM on
-every metric (rho 0.88, MAE log10 0.18, 81% within 2x). Partial
+contour that was already in the VLM's input image — scores better
+than the VLM on every metric in the same-40 comparison (rho 0.92
+vs 0.85, MAE log10 0.17 vs 0.32, 80% vs 58% within 2x; note the
+contour method uses the expert contour as input, which the VLM
+only saw rendered in the image). Partial
 fine-tuning of the encoder's last block on CPU underperforms freezing
 it. Measurement beats intuition, and calibration beats fine-tuning at
 this scale.**
@@ -33,6 +37,19 @@ fine-tuning: it adapts a vision encoder (frozen DINOv2 heads, an
 attention adapter, and last-block partial fine-tuning) plus a
 calibration layer on VLM outputs. The `medical_vqa/` study below
 does fine-tune a VLM with LoRA on GPU.
+
+**Two studies, different reproduction levels — do not merge their
+numbers.**
+
+| Study | Task / data | Model | Hardware | Reproducible from this repo? |
+|---|---|---|---|---|
+| A. NSCLC encoder adaptation | Tumor-volume estimation, NSCLC-Radiomics n=422 (calibration subset n=40) | Frozen DINOv2-S heads, contour geometry, last-block partial FT; calibration of Gemini zero-shot outputs | CPU (4 cores) | Smoke check from committed predictions; full pipeline needs TCIA download + two companion files |
+| B. Medical VQA LoRA (`medical_vqa/`) | SLAKE/VQA-RAD question answering (SLAKE test 1,061 QA / 96 images) | Qwen2.5-VL-3B LoRA (B1/B2), GRPO C1, ROI probe | GPU (cloud) | No — code/configs/aggregate results only; no weights, per-item predictions, or datasets here |
+
+Study B accuracy numbers are not comparable to Study A volume
+metrics (Spearman rho, MAE log10). CI covers Study A core tests and
+the smoke reproduction only; it does not install PyTorch, render
+DICOM, or run Study B training/evaluation.
 
 **Second study — Medical VQA LoRA (`medical_vqa/`).**
 Parameter-efficient LoRA adaptation of Qwen2.5-VL-3B-Instruct on
@@ -48,7 +65,13 @@ VQA-RAD scale (B4); the data-scale explanation is a hypothesis,
 not an established mechanism. See
 [`medical_vqa/README.md`](medical_vqa/README.md) and
 [`medical_vqa/REPORT.md`](medical_vqa/REPORT.md). Aggregate
-results only; no per-item predictions or weights.
+results only; no per-item predictions or weights. The SLAKE test
+set was evaluated repeatedly during development (at least nine
+full evaluations; prompt, resolution, and recipe decisions were
+informed by test results), so B1 0.8340 is a post-selection
+observed score, not a pristine held-out estimate; image-level
+split integrity is unverified from retained artifacts (see
+`medical_vqa/README.md` Limitations).
 
 ## Contents
 
@@ -86,7 +109,8 @@ PyTorch, pydicom, and scikit-image:
 
 ```bash
 pip install -r requirements-full.txt
-# CPU-only PyTorch wheel (no GPU required for anything in this repo):
+# CPU-only PyTorch wheel (Study A needs no GPU; Study B in
+# medical_vqa/ was run on GPU and is not rerun by this install):
 # pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
 ```
 
@@ -111,13 +135,15 @@ table (contour geometry rho 0.88, MAE log10 0.18; VLM median ratio
 
 ## Feasibility first
 
-Hardware: 4 throttled CPU cores, ~8 GB RAM, no GPU. Four routes were
-assessed before building (details in
+Hardware for Study A (the original design constraint): 4 throttled
+CPU cores, ~8 GB RAM, no GPU. Four routes were assessed before
+building (details in
 [`docs/feasibility.md`](docs/feasibility.md)):
 
 | Route | Verdict |
 |---|---|
-| LoRA fine-tune a small open VLM (2B) | Infeasible: weights alone ~4 GB bf16; CPU throughput orders of magnitude too low. One training step through a single DINOv2-S block (22M model) takes 2.7 s here. Needs one >=16 GB GPU. |
+| LoRA fine-tune a small open VLM (2B) | Infeasible: weights alone ~4 GB bf16; CPU throughput orders of magnitude too low. One training step through a single DINOv2-S block (22M model) takes 2.7 s here. Needs a GPU (>=16 GB was the pre-run estimate; the later
+`medical_vqa/` LoRA study ran on cloud GPU). |
 | Fine-tune via Gemini API | Not available: no tunable model in the Gemini API / AI Studio since May 2025; tuning is enterprise-Cloud only, no free tier. |
 | Calibration layer on VLM outputs | Done (below). |
 | Train heads / adapter / partial FT on frozen DINOv2-S | Done (core of this repo). |
@@ -133,14 +159,30 @@ assessed before building (details in
   out-of-fold Cox clinical+imaging score from
   [procova-simulation](https://github.com/qh2162/procova-simulation)
   (`results/oof_scores.csv`, `score_combined`, pooled OOF C-index
-  0.606); survival for C-index checks. The target is itself
-  out-of-fold, so no held-out patient's outcome enters it through Cox
-  training. (An earlier version used full-cohort apparent Cox scores
-  as the target; that leaked held-out outcomes into the target and was
-  replaced — risk-head numbers below are from the OOF target.)
+  0.606); survival for C-index checks.
+- **Correction (2026-12-31) — teacher-target leakage.** An earlier
+  version of this README claimed the target being out-of-fold meant
+  no held-out patient's outcome entered it through Cox training.
+  That claim is **incorrect as stated** and is retracted. The Cox
+  teacher was cross-fitted on its own event-stratified folds, but
+  the student risk head used independent volume-quintile folds:
+  the teacher was not refit (nested) inside each student-training
+  fold. On average 80.1% of student-test outcomes were inside the
+  teacher fit behind each student-training target (every fold; all
+  training targets at least 50% exposed), and the percentile
+  transform ranked scores over the full 422-patient cohort.
+  Historical risk-head and risk-calibration numbers below are
+  therefore **methodologically compromised** and are preserved
+  unchanged, with provenance, pending a nested-target rerun; they
+  should not be quoted as clean out-of-fold estimates. Volume
+  results do not use the Cox target and are unaffected by this
+  defect. (Before the OOF target, an even earlier version used
+  full-cohort apparent Cox scores; replacing those reduced but did
+  not eliminate the leakage.)
 - Protocol: patient-level 5-fold CV stratified by volume quintile
-  (seed 42). Every number below is out-of-fold. No patient appears in
-  train and test of the same fold.
+  (seed 42). Volume numbers below are out-of-fold under this
+  protocol; risk numbers carry the correction above. No patient
+  appears in train and test of the same student fold.
 - Models: ridge / random forest / MLP heads on frozen DINOv2-S CLS
   embeddings (384-d); attention-pooling adapter over patch tokens
   (~50k trainable params, 60 epochs); partial fine-tuning of the last
@@ -249,22 +291,57 @@ out-of-fold from the 422-patient CV):
 | Log-log linear | 0.24 | 1.04 | 68% |
 
 Repeated 5-fold agrees (multiplicative MAE 0.228 +/- 0.005). The risk
-percentile impression also improves under affine correction against
-the cross-fitted OOF Cox percentile
-(MAE 18.7 -> 16.3 percentile points, LOO), though its ranking is
+percentile impression also shows a lower observed MAE under affine
+correction against the cross-fitted OOF Cox percentile
+(MAE 18.7 -> 16.3 percentile points, LOO; **methodologically
+compromised** by the teacher-target leakage above — the reference
+percentile is contaminated, so this is not a clean held-out
+calibration result), though its ranking is
 unchanged in expectation — calibration fixes scale, not ordering.
 Practical implication: **if you must use a VLM as a measurement
 device, budget 30-40 labeled cases for a calibration layer before
 budgeting anything for fine-tuning.**
 
-### Risk prediction (secondary)
+### Risk prediction (secondary) — methodologically compromised
 
-Ridge on contour embeddings predicts the cross-fitted OOF Cox risk
-percentile with rho 0.63, MAE 18.4 points, survival C-index 0.56
-(raw input: rho 0.46, MAE 21.5, C-index 0.55). Comparable to the
-VLM's risk impression against the same OOF percentile (rho 0.63,
-MAE 18.7 on n = 40) and below the full radiomics Cox model
-(CV C-index 0.608) — a single slice is not a prognostic model.
+**Correction (2026-12-31):** the historical numbers in this section
+are preserved for provenance but are methodologically compromised
+by teacher-target leakage (see Methods): the Cox teacher was not
+nested within the student folds, so student-test outcomes entered
+student-training targets through the teacher, and the percentile
+reference was computed over the full cohort. Do not quote them as
+clean out-of-fold estimates.
+
+Ridge on contour embeddings was observed to predict the
+cross-fitted OOF Cox risk percentile with rho 0.63, MAE 18.4
+points, survival C-index 0.56 (raw input: rho 0.46, MAE 21.5,
+C-index 0.55), against the same contaminated reference. The
+comparison to the VLM's risk impression (rho 0.63, MAE 18.7 on
+n = 40) and to the full radiomics Cox model (CV C-index 0.608)
+is likewise not a clean ordering — a single slice is not a
+prognostic model.
+
+**How large is the bias? Not established.** Two exploratory,
+uncontrolled anchors exist and neither isolates leakage alone.
+(i) Moving from the earlier full-cohort apparent target (maximal
+teacher leakage) to the mismatched-fold OOF target changed contour
+rho by only -0.006 under the same student protocol, which suggests
+— but does not prove — that the leakage component alone may be
+small (an exploratory, uncontrolled estimate of order 0.01 rho or
+less); the evaluation reference changed at the same time, so this
+is not a controlled bound. (ii) A later leakage-safe
+(nested-target) student trained locally under a different protocol
+(weaker inner-cross-fitted teacher on ~270 vs ~337 patients,
+event-stratified outer folds, different alpha selection) observed
+contour rho 0.586, i.e. 0.046 below the historical 0.632. That
+observed 0.046 difference bundles weaker-teacher and protocol
+differences with any leakage effect; it is not a proven upper
+bound on leakage impact and must not be attributed to leakage
+alone. Equally, anchor (i) must not be used to minimize the
+defect. Only a nested rerun holding the student
+protocol fixed can separate the components; it has not been run.
+Historical numbers are not replaced by the leakage-safe local
+numbers until protocol comparability is established.
 
 ## Limitations
 
@@ -295,6 +372,10 @@ MAE 18.7 on n = 40) and below the full radiomics Cox model
   fine-tuning was run at a single lr/epoch setting (see above);
   small differences between methods, and the fine-tuning mechanism,
   should not be over-interpreted.
+- Risk-head and risk-calibration results are methodologically
+  compromised by teacher-target leakage (see Methods correction);
+  a nested-target rerun is pending. Volume results are unaffected
+  by that defect.
 - Not clinical advice; research evaluation on public data only.
 
 ## Data availability, ethics, and intended use
@@ -302,11 +383,14 @@ MAE 18.7 on n = 40) and below the full radiomics Cox model
 - **Source data.** TCIA NSCLC-Radiomics (422 patients), CC BY-NC 3.0,
   doi:[10.7937/K9/TCIA.2015.PF0M9REI](https://doi.org/10.7937/K9/TCIA.2015.PF0M9REI).
   The data are public and de-identified; download them from TCIA under
-  that license. No DICOM data are redistributed in this repository —
-  only two rendered example slices ([`examples/`](examples/)),
-  aggregate metrics, and per-patient out-of-fold predictions keyed by
-  the public TCIA patient IDs
-  ([`results/oof_predictions.csv`](results/oof_predictions.csv)).
+  that license. No DICOM data are redistributed in this repository.
+  Two rendered example slices ([`examples/`](examples/)) and
+  per-patient out-of-fold predictions keyed by the public TCIA
+  patient IDs ([`results/oof_predictions.csv`](results/oof_predictions.csv),
+  which reproduces source survival/event fields) **are**
+  redistributed adaptations of that CC BY-NC 3.0 material; see
+  [`NOTICE`](NOTICE) for scope and attribution. They are not
+  MIT-licensed.
 - **Companion inputs.** The zero-shot VLM estimates calibrated here
   come from
   [medical-vlm-eval](https://github.com/qh2162/medical-vlm-eval)
@@ -318,7 +402,10 @@ MAE 18.7 on n = 40) and below the full radiomics Cox model
 - **Model weights.** DINOv2-S weights are downloaded at runtime via
   `torch.hub` from the upstream
   [facebookresearch/dinov2](https://github.com/facebookresearch/dinov2)
-  repository under its license; they are not redistributed here.
+  repository under the Apache License 2.0; they are not
+  redistributed here. Note `torch.hub` also downloads and executes
+  upstream repository code on the reproducer's machine (currently
+  unpinned); see `NOTICE`.
 - **Ethics and intended use.** This is a methods comparison on public,
   de-identified research data. It is not a medical device, makes no
   diagnostic or prognostic claim, and must not be used for patient
@@ -427,15 +514,25 @@ If you use this software, please cite it (see also
 }
 ```
 
-Please also cite the source data: Aerts et al., *Data from
+Please also cite the source data (full TCIA-prescribed citations
+in [`NOTICE`](NOTICE)): Aerts et al., *Data from
 NSCLC-Radiomics*, The Cancer Imaging Archive,
-doi:10.7937/K9/TCIA.2015.PF0M9REI.
+doi:10.7937/K9/TCIA.2015.PF0M9REI; Aerts et al., *Decoding tumour
+phenotype by noninvasive imaging using a quantitative radiomics
+approach*, Nature Communications 2014, doi:10.1038/ncomms5006;
+Clark et al., *The Cancer Imaging Archive (TCIA)*, Journal of
+Digital Imaging 2013.
 
 ## License
 
-Code is released under the [MIT License](LICENSE). The NSCLC-Radiomics
-data remain under CC BY-NC 3.0 via TCIA, and DINOv2 weights under
-their upstream license; neither is redistributed here. For the
-`medical_vqa/` study, VQA-RAD/SLAKE data and the Qwen2.5-VL-3B base
-model (Qwen Research License, non-commercial) are likewise not
-redistributed; see [`medical_vqa/README.md`](medical_vqa/README.md).
+Original code and documentation are released under the
+[MIT License](LICENSE). That license does **not** cover everything
+in this tree: the rendered example slices, `results/oof_predictions.csv`,
+and figures derived from per-patient values are adaptations of
+TCIA NSCLC-Radiomics data under CC BY-NC 3.0 (noncommercial use
+only, with attribution). DINOv2 (Apache-2.0) weights are not
+redistributed. For the `medical_vqa/` study, VQA-RAD/SLAKE data
+and the Qwen2.5-VL-3B base model (Qwen Research License,
+non-commercial) are not redistributed. See [`NOTICE`](NOTICE) for
+the full scope, attribution, and change notices, and
+[`medical_vqa/README.md`](medical_vqa/README.md).

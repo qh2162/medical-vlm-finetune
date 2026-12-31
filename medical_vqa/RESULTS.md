@@ -51,7 +51,7 @@ quantity is overall.
 [0.8173, 0.8870], open recall [0.7951, 0.8491].
 
 Reproduction verdict:
-- [x] |overall delta| <= 0.01 — reproduced exactly (0.8340 vs
+- [x] |overall delta| <= 0.01 — overall matched (0.8340 vs
       0.834); B1 rerun is the B2 control.
 - [ ] 0.01 < |delta| <= 0.02
 - [ ] |delta| > 0.02

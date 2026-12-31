@@ -95,9 +95,12 @@ training-set size does LoRA start to beat zero-shot prompting on
 short-answer medical tasks?
 
 Short answer so far: on SLAKE (4,918 training QA), frozen-vision
-LoRA beats the locked-resolution zero-shot aggregate by 25.7
-overall points and exceeds the published
-LLaVA-Med 7B closed-question number at less than half the model size.
+LoRA shows an observed aggregate difference of +25.7 overall
+points vs the locked-resolution zero-shot aggregate
+(post-selection test reuse; see Limitations in README.md), and
+its closed-question score is numerically above the published
+LLaVA-Med 7B number at less than half the model size (different
+protocol/selection history; not an established equivalence).
 On VQA-RAD (1,608 training QA after a validation carve-out), the gain
 is 7.0 points and the model remains below LLaVA-Med. Error analysis
 shows the remaining failures are concentrated in finding priors and
@@ -379,7 +382,9 @@ adapter/archive sha256 and trainer eval_loss were not collected
 locally, so the eval_loss stop rule cannot be evaluated from
 local artifacts and is not claimed either way.
 
-The B1 rerun reproduced the archived Kaggle B1 overall exactly:
+The B1 rerun overall matched the archived Kaggle B1 overall
+(category-level values differed, e.g. KG; overall agreement only,
+not exact reproduction):
 0.8340 vs 0.834 (closed 0.8534, open recall 0.8216, open exact
 0.7581, Yes-gap -0.0028), inside the +-1-point reproduction gate.
 The rerun is therefore a valid same-protocol control for B2.
@@ -567,8 +572,8 @@ from archived outputs instead of same-session artifacts.
   `results/b1_vs_b2_verdict.json`). Full output
   archives (~2 GB each) remain in private archive storage; adapter/archive sha256,
   trainer eval_loss, and cost ledger were not collected locally.
-  B1 rerun overall reproduced the archived Kaggle value exactly
-  (0.8340 vs 0.834).
+  B1 rerun overall matched the archived Kaggle value
+  (0.8340 vs 0.834; category-level values differed).
 - Normalized-track numbers exist for the cloud GPU B1/B2 runs
   (delta exactly +0.0000 on both; Section 4.9). Judge track
   completed 2026-12-31 (B1 0.8047, B2 0.8194, paired CI includes

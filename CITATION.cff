@@ -8,6 +8,7 @@ authors:
     alias: qh2162
 version: 1.0.0
 date-released: 2026-12-21
+# MIT covers original code/docs only; TCIA derivatives are CC BY-NC 3.0 (see NOTICE).
 license: MIT
 repository-code: "https://github.com/qh2162/medical-vlm-finetune"
 abstract: >-
@@ -31,3 +32,20 @@ references:
         given-names: Hugo J. W. L.
       - name: "et al."
     doi: "10.7937/K9/TCIA.2015.PF0M9REI"
+  - type: article
+    title: "Decoding tumour phenotype by noninvasive imaging using a quantitative radiomics approach"
+    authors:
+      - family-names: Aerts
+        given-names: Hugo J. W. L.
+      - name: "et al."
+    journal: "Nature Communications"
+    year: 2014
+    doi: "10.1038/ncomms5006"
+  - type: article
+    title: "The Cancer Imaging Archive (TCIA): Maintaining and Operating a Public Information Repository"
+    authors:
+      - family-names: Clark
+        given-names: Kenneth
+      - name: "et al."
+    journal: "Journal of Digital Imaging"
+    year: 2013

@@ -3,6 +3,12 @@
 Hardware budget for this project: 4 CPU cores (throttled), ~8 GB RAM,
 no GPU. Four adaptation routes were assessed before choosing the design.
 
+
+**Update (2026-12-31):** this document records the original
+CPU-only assessment for the NSCLC study and is kept for provenance.
+A GPU LoRA study was subsequently run (`medical_vqa/`, Qwen2.5-VL-3B
+on SLAKE/VQA-RAD); statements below about GPU routes are historical
+estimates, not current constraints.
 ## A. LoRA fine-tune a small open VLM (Qwen2-VL-2B / SmolVLM) — rejected
 
 A 2B-parameter VLM in bf16 needs ~4 GB for weights alone; LoRA training

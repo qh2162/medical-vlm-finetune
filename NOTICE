@@ -1,0 +1,116 @@
+# NOTICE — license scope and third-party attribution
+
+This repository contains material under more than one license.
+The MIT License in `LICENSE` does NOT cover everything in this tree.
+
+This NOTICE identifies the license terms believed to apply to each
+category of material and provides attribution. It does not by
+itself establish that redistribution permission has been obtained
+or verified for every historical artifact; downstream users remain
+responsible for confirming that their use complies with the
+applicable third-party terms.
+
+## 1. MIT-licensed material (author's own work)
+
+Unless listed in §2, the source code, tests, and original documentation
+in this repository are Copyright (c) 2026 Qiao Huang and licensed under
+the MIT License (see `LICENSE`). This includes code that loads third-party
+models at runtime; it does not include those models' weights (§3).
+
+## 2. CC BY-NC 3.0 material — TCIA NSCLC-Radiomics derivatives (NOT MIT)
+
+The following files are adaptations of data from The Cancer Imaging
+Archive (TCIA) collection "NSCLC-Radiomics" and are licensed under the
+Creative Commons Attribution-NonCommercial 3.0 Unported License
+(CC BY-NC 3.0): https://creativecommons.org/licenses/by-nc/3.0/
+They may be used and redistributed for noncommercial purposes only,
+with the attribution below. The MIT License does not apply to them,
+and no rights beyond CC BY-NC 3.0 are granted in them.
+
+  - examples/LUNG1-281.png
+  - examples/LUNG1-362.png
+  - results/oof_predictions.csv
+  - figures/ (plots of per-patient measured/predicted values derived
+    from the above)
+
+Attribution (as requested by TCIA's Citations & Data Usage Policy):
+
+  Data citation:
+  Aerts, H. J. W. L., Wee, L., Rios Velazquez, E., Leijenaar, R. T. H.,
+  Parmar, C., Grossmann, P., … Lambin, P. (2019). Data From
+  NSCLC-Radiomics [Data set]. The Cancer Imaging Archive.
+  https://doi.org/10.7937/K9/TCIA.2015.PF0M9REI
+
+  Publication citation:
+  Aerts, H. J. W. L., Velazquez, E. R., Leijenaar, R. T. H., Parmar, C.,
+  Grossmann, P., Cavalho, S., … Lambin, P. (2014). Decoding tumour
+  phenotype by noninvasive imaging using a quantitative radiomics
+  approach. Nature Communications, 5, 4006.
+  https://doi.org/10.1038/ncomms5006
+
+  TCIA citation:
+  Clark K, Vendt B, Smith K, Freymann J, Kirby J, Koppel P, Moore S,
+  Phillips S, Maffitt D, Pringle M, Tarbox L, Prior F. The Cancer
+  Imaging Archive (TCIA): Maintaining and Operating a Public
+  Information Repository. Journal of Digital Imaging, 26(6),
+  December 2013, pp. 1045–1057.
+
+Changes made (indication of changes, per CC BY-NC 3.0):
+  - Example images: single axial CT slice at the largest-tumor slice,
+    rendered from DICOM with soft-tissue windowing, with the expert
+    GTV contour from the RTSTRUCT overlaid in red and a 5 cm scale
+    bar added; saved as PNG. No other patient data is shown;
+    filenames use TCIA's public pseudonymous IDs.
+  - results/oof_predictions.csv: public TCIA patient IDs joined with
+    the source clinical outcome fields (survival_days, event),
+    segmentation-derived gt_volume_cm3, and this project's
+    out-of-fold model predictions and cox_percentile added as new
+    columns. Source fields are reproduced unchanged.
+  - figures/: aggregate plots computed from the per-patient values
+    above.
+
+No DICOM data, segmentations, embeddings, or other TCIA source files
+are redistributed in this repository.
+
+Note: TCIA's collection page has shown both CC BY 3.0 (data-access
+table) and CC BY-NC 3.0 (citations & data usage policy). This
+repository follows the conservative CC BY-NC 3.0 reading.
+
+## 3. Third-party models — used at runtime, NOT redistributed
+
+  - Qwen2.5-VL-3B-Instruct (Qwen/Alibaba Cloud): licensed under the
+    Qwen Research License Agreement — non-commercial research and
+    evaluation use only; it is NOT Apache-2.0. No base weights and no
+    LoRA adapters derived from it are distributed here. Any future
+    adapter release is a derivative work: it must ship the Qwen
+    Research License and the notice "Qwen is licensed under the Qwen
+    RESEARCH LICENSE AGREEMENT, Copyright (c) Alibaba Cloud", remain
+    non-commercial, and must not be MIT-licensed.
+  - DINOv2 (facebookresearch/dinov2, dinov2_vits14): code and model
+    weights released under the Apache License 2.0. Downloaded at
+    runtime via torch.hub, which also downloads and executes
+    upstream repository code; no weights are redistributed here.
+    Embeddings or fine-tuned weights derived from TCIA images, if
+    ever published, would additionally carry the §2 NC terms.
+
+## 4. Third-party datasets — evaluated on, NOT redistributed
+
+  - VQA-RAD: CC0 1.0 (via OSF); images originally from MedPix.
+    No images or QA pairs are redistributed here.
+    Lau, J. J., Gayen, S., Ben Abacha, A., & Demner-Fushman, D. (2018).
+    A dataset of clinically generated visual questions and answers
+    about radiology images. Scientific Data, 5, 180251.
+    https://doi.org/10.1038/sdata.2018.251
+  - SLAKE: no explicit license on the official project page (some
+    mirrors tag CC BY 4.0); adopted posture is no redistribution.
+    No images or QA pairs are redistributed here; only aggregate
+    metrics/figures derived from it are published.
+    Liu, B., Zhan, L.-M., Xu, L., Ma, L., Yang, Y., & Wu, X.-M. (2021).
+    SLAKE: A semantically-labeled knowledge-enhanced dataset for
+    medical visual question answering. Proc. IEEE 18th International
+    Symposium on Biomedical Imaging (ISBI), pp. 1650–1654.
+    https://doi.org/10.1109/ISBI48211.2021.9434010
+
+Aggregate result files (JSON metrics, confidence intervals, verdict
+counts) and matplotlib figures computed from them are the author's
+own work under §1, except where §2 applies.
