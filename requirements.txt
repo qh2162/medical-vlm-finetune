@@ -11,4 +11,4 @@ pandas==2.2.3
 scipy==1.14.1
 scikit-learn==1.5.2
 Pillow==13.0.0
-matplotlib==3.9.2
+matplotlib==3.11.2
