@@ -5,7 +5,7 @@
 # (its package metadata caps peft below the pin tested here).
 transformers==4.56.2
 peft==0.20.0
-trl==0.24.0
+trl==1.20.0
 datasets==4.0.0
 accelerate
 qwen-vl-utils
