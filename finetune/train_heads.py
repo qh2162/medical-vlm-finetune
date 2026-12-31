@@ -4,12 +4,19 @@ Protocol (prespecified):
 - Patient-level 5-fold CV, stratified by tumor-volume quintile, seed 42.
   Every reported number is out-of-fold (OOF); no patient is in train and
   test of the same fold.
-- Targets: log10 tumor volume (primary), cross-fitted out-of-fold Cox
-  clinical+imaging risk percentile (secondary; procova-simulation
-  ``results/oof_scores.csv``, ``score_combined``). The risk target must
-  itself be out-of-fold: a full-cohort (apparent) Cox score would leak
-  held-out outcomes into the target. Survival C-index of the OOF risk
-  predictions is reported as a downstream check.
+- Targets: log10 tumor volume (primary) and a Cox clinical+imaging
+  risk percentile (secondary). The risk target is generated nested
+  inside each student outer fold (``finetune.nested_teacher``):
+  training targets are inner-cross-fitted within the outer-training
+  partition and the held-out reference comes from a teacher fit on
+  that partition only, so no held-out outcome, feature, or rank
+  enters any training label. The historical flat target (percentile
+  of the procova-simulation cross-fitted ``score_combined`` under
+  mismatched teacher folds) leaked held-out outcomes through the
+  teacher and is retained only behind ``--risk-mode legacy-oof``
+  for provenance; its numbers are methodologically compromised.
+  Survival C-index of the OOF risk predictions is reported as a
+  downstream check.
 - Heads on frozen embeddings: ridge (alpha by inner CV), random forest,
   MLP. Conditions: contour input (same image the zero-shot VLM saw) and
   raw input (no contour/scale bar).
@@ -23,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -35,9 +43,19 @@ from sklearn.neural_network import MLPRegressor
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
+from .nested_teacher import (
+    NestedTeacherResult,
+    generate_nested_teacher_targets,
+)
 from .upstream import DINOV2_REPO
 
 SEED = 42
+
+# Teacher covariates: the historical clinical+imaging Cox design
+# (5 clinical + 46 shape_/fo_/glcm_ imaging features = 51).
+TEACHER_CLINICAL_COLS = ["age", "clinical.T.Stage", "Clinical.N.Stage",
+                         "Clinical.M.Stage", "gender"]
+TEACHER_IMAGE_PREFIXES = ("shape_", "fo_", "glcm_")
 
 
 def volume_metrics(
@@ -153,7 +171,8 @@ def oof_predict(
     y: np.ndarray,
     folds: list[tuple[np.ndarray, np.ndarray]],
     head_name: str,
-) -> np.ndarray:
+    return_alphas: bool = False,
+):
     """Out-of-fold predictions: fit on train folds, predict held-out.
 
     Args:
@@ -165,13 +184,20 @@ def oof_predict(
 
     Returns:
         Prediction vector ``[n]``; every entry comes from a model that
-        never saw that patient in training.
+        never saw that patient in training. With ``return_alphas``,
+        also returns the per-fold ridge alpha chosen by generalized
+        cross-validation (``None`` entries for non-ridge heads).
     """
     pred = np.full(len(y), np.nan)
+    alphas: list[float | None] = []
     for tr, te in folds:
         head = make_head(head_name)
         head.fit(X[tr], y[tr])
         pred[te] = head.predict(X[te])
+        alphas.append(float(head[-1].alpha_) if head_name == "ridge"
+                      else None)
+    if return_alphas:
+        return pred, alphas
     return pred
 
 
@@ -185,6 +211,143 @@ def fold_target_stats(
     each outer fold (population std, ddof=0, as before).
     """
     return float(y[tr].mean()), float(y[tr].std())
+
+
+def oof_predict_per_fold_targets(
+    X: np.ndarray,
+    y_by_fold: list[np.ndarray],
+    folds: list[tuple[np.ndarray, np.ndarray]],
+    head_name: str = "ridge",
+) -> tuple[np.ndarray, list[float | None]]:
+    """OOF predictions when each fold has its own training target.
+
+    Args:
+        X: Feature matrix ``[n, d]``.
+        y_by_fold: One target vector per fold, aligned with that
+            fold's training indices (e.g. nested teacher percentiles,
+            which exist only relative to an outer-training partition).
+        folds: ``(train_idx, test_idx)`` pairs.
+        head_name: Head to fit per fold, see :func:`make_head`.
+
+    Returns:
+        ``(pred, alphas)``: held-out prediction vector ``[n]`` and
+        per-fold ridge alphas (``None`` for non-ridge heads).
+    """
+    if len(y_by_fold) != len(folds):
+        raise ValueError("y_by_fold must have one entry per fold")
+    n = X.shape[0]
+    pred = np.full(n, np.nan)
+    alphas: list[float | None] = []
+    for (tr, te), y_tr in zip(folds, y_by_fold, strict=True):
+        if len(y_tr) != len(tr):
+            raise ValueError("per-fold target length != train fold size")
+        head = make_head(head_name)
+        head.fit(X[tr], y_tr)
+        pred[te] = head.predict(X[te])
+        alphas.append(float(head[-1].alpha_) if head_name == "ridge"
+                      else None)
+    if np.isnan(pred).any():
+        raise ValueError("folds do not cover every patient exactly once")
+    return pred, alphas
+
+
+def teacher_design(feats: pd.DataFrame) -> tuple[np.ndarray, list[str]]:
+    """Historical 51-covariate Cox teacher design matrix.
+
+    Args:
+        feats: Features/clinical table indexed by patient, with the
+            clinical columns and ``shape_``/``fo_``/``glcm_`` imaging
+            columns. M stage and sex are binarized exactly as in the
+            historical teacher (M > 0; gender == "male").
+
+    Returns:
+        ``(X, names)``: float design matrix ``[n, 51]`` and the
+        ordered covariate names.
+    """
+    img_cols = [c for c in feats.columns
+                if c.startswith(TEACHER_IMAGE_PREFIXES)]
+    cols = TEACHER_CLINICAL_COLS + img_cols
+    X = feats[cols].copy()
+    X["Clinical.M.Stage"] = (X["Clinical.M.Stage"] > 0).astype(float)
+    X["gender"] = (X["gender"] == "male").astype(float)
+    return X.to_numpy(dtype=float), cols
+
+
+def nested_risk_targets(
+    ids: list[str],
+    feats: pd.DataFrame,
+    folds: list[tuple[np.ndarray, np.ndarray]],
+) -> NestedTeacherResult:
+    """Nested teacher targets/reference for the student outer folds.
+
+    ``feats`` must be row-aligned with ``ids`` and carry
+    ``Survival.time`` / ``deadstatus.event``. See
+    :mod:`finetune.nested_teacher` for the contract and provenance.
+    """
+    X_teacher, names = teacher_design(feats)
+    return generate_nested_teacher_targets(
+        ids, X_teacher,
+        feats["Survival.time"].to_numpy(float),
+        feats["deadstatus.event"].to_numpy(int),
+        [(list(tr), list(te)) for tr, te in folds],
+        feature_names=names)
+
+
+def nested_target_vectors(
+    result: NestedTeacherResult,
+    ids: list[str],
+    folds: list[tuple[np.ndarray, np.ndarray]],
+) -> tuple[list[np.ndarray], np.ndarray, np.ndarray]:
+    """Align a nested result to fold order.
+
+    Returns:
+        ``(y_by_fold, reference_eta, reference_percentile)`` where
+        ``y_by_fold[k]`` is the training-target percentile aligned
+        with ``folds[k]`` training indices, and the reference vectors
+        are aligned with ``ids`` (each patient appears exactly once
+        as held out).
+    """
+    pos = {pid: i for i, pid in enumerate(ids)}
+    y_by_fold: list[np.ndarray] = []
+    for k, (tr, _te) in enumerate(folds):
+        rows = {r["patient_id"]: r["teacher_target_percentile"]
+                for r in result.training_targets
+                if r["student_outer_fold"] == k}
+        y_by_fold.append(np.array([rows[ids[i]] for i in tr], dtype=float))
+    ref_eta = np.full(len(ids), np.nan)
+    ref_pct = np.full(len(ids), np.nan)
+    for r in result.held_out_reference:
+        ref_eta[pos[r["patient_id"]]] = r["reference_score_eta"]
+        ref_pct[pos[r["patient_id"]]] = \
+            r["reference_percentile_train_referenced"]
+    if np.isnan(ref_eta).any() or np.isnan(ref_pct).any():
+        raise ValueError("held-out reference does not cover every patient")
+    return y_by_fold, ref_eta, ref_pct
+
+
+def risk_metrics(
+    pred: np.ndarray,
+    reference_eta: np.ndarray,
+    reference_percentile: np.ndarray,
+    times: np.ndarray,
+    events: np.ndarray,
+) -> dict[str, float]:
+    """Nested risk-head metrics against the held-out reference.
+
+    Primary: Spearman vs reference eta and survival C-index.
+    Secondary: Spearman/MAE vs the train-referenced percentile
+    (percentile MAE mixes a small teacher-strength difference; see
+    ``finetune.nested_teacher``).
+    """
+    return {
+        "spearman_vs_reference_eta":
+            float(stats.spearmanr(reference_eta, pred).statistic),
+        "spearman_vs_reference_percentile":
+            float(stats.spearmanr(reference_percentile, pred).statistic),
+        "mae_percentile_points":
+            float(np.mean(np.abs(pred - reference_percentile))),
+        "survival_c_index": c_index(times, events, pred),
+    }
 
 
 def finetune_last_block(
@@ -350,6 +513,13 @@ def attention_pool_adapter(
 def load_oof_risk_percentile(path: Path, ids: list[str]) -> np.ndarray:
     """Load cross-fitted Cox scores and return cohort percentiles.
 
+    Legacy path: the percentile ranks over the full file cohort and
+    the scores were cross-fitted under the teacher's own folds, so
+    consuming them under different student folds leaks held-out
+    outcomes through the teacher. Kept for historical provenance
+    and the calibration reference; the risk head defaults to nested
+    targets (:func:`nested_risk_targets`).
+
     Args:
         path: CSV with ``PatientID`` and ``score_combined`` columns
             (procova-simulation ``results/oof_scores.csv``).
@@ -383,10 +553,20 @@ def main() -> None:
                     help="nsclc-radiomics dir with output/ feature tables")
     ap.add_argument("--embeddings", default="results/embeddings.npz",
                     help="embeddings .npz from finetune.extract_embeddings")
+    ap.add_argument("--risk-mode", choices=("nested", "legacy-oof"),
+                    default="nested",
+                    help="risk target generation (default: %(default)s). "
+                         "'nested' refits the Cox teacher inside each "
+                         "student outer fold (leakage-safe). "
+                         "'legacy-oof' reproduces the historical flat "
+                         "mismatched-fold target from --risk-scores; "
+                         "its numbers are methodologically compromised "
+                         "and kept for provenance only.")
     ap.add_argument("--risk-scores", default=None,
                     help="cross-fitted OOF scores CSV with PatientID and "
                          "score_combined (procova-simulation "
-                         "results/oof_scores.csv); defaults to "
+                         "results/oof_scores.csv); only used with "
+                         "--risk-mode legacy-oof; defaults to "
                          "<data-root>/../procova-simulation-repo/"
                          "results/oof_scores.csv")
     ap.add_argument("--out-dir", default="results",
@@ -399,33 +579,69 @@ def main() -> None:
     ids = [str(x) for x in z["patient_id"]]
     feats = pd.read_csv(root / "output" / "features_merged_clinical.csv") \
         .set_index("PatientID").loc[ids]
-    risk_path = (Path(args.risk_scores) if args.risk_scores
-                 else root.parent / "procova-simulation-repo"
-                 / "results" / "oof_scores.csv")
-    if not risk_path.exists():
-        raise FileNotFoundError(
-            f"OOF risk scores not found at {risk_path}; pass "
-            "--risk-scores with procova-simulation results/oof_scores.csv")
     volume = feats["shape_volume_cm3"].to_numpy(float)
     log_vol = np.log10(volume)
-    cox_pct = load_oof_risk_percentile(risk_path, ids)
     times = feats["Survival.time"].to_numpy(float)
     events = feats["deadstatus.event"].to_numpy(float)
     quintile = pd.qcut(volume, 5, labels=False)
     folds = list(StratifiedKFold(5, shuffle=True, random_state=SEED)
                  .split(np.zeros(len(ids)), quintile))
 
+    # Risk target. Nested (default): per-fold inner-cross-fitted
+    # training percentiles + held-out reference from a teacher fit on
+    # the outer-training partition only. Legacy: the historical flat
+    # mismatched-fold percentile (compromised; provenance only).
+    nested_result = None
+    y_by_fold = ref_eta = ref_pct = cox_pct = None
+    if args.risk_mode == "nested":
+        nested_result = nested_risk_targets(ids, feats, folds)
+        y_by_fold, ref_eta, ref_pct = nested_target_vectors(
+            nested_result, ids, folds)
+        risk_target = {
+            "mode": "nested",
+            "definition": "per-outer-fold inner-cross-fitted Cox "
+                          "teacher percentile within the outer-"
+                          "training partition (rank/(n_train+1)*100); "
+                          "held-out reference from a teacher fit on "
+                          "the outer-training partition only, "
+                          "train-referenced percentile",
+            "leakage_safe": True,
+        }
+    else:
+        warnings.warn(
+            "--risk-mode legacy-oof reproduces the historical flat "
+            "mismatched-fold teacher target; held-out outcomes leak "
+            "through the teacher and the risk numbers are NOT "
+            "leakage-safe", UserWarning, stacklevel=2)
+        risk_path = (Path(args.risk_scores) if args.risk_scores
+                     else root.parent / "procova-simulation-repo"
+                     / "results" / "oof_scores.csv")
+        if not risk_path.exists():
+            raise FileNotFoundError(
+                f"OOF risk scores not found at {risk_path}; pass "
+                "--risk-scores with procova-simulation "
+                "results/oof_scores.csv")
+        cox_pct = load_oof_risk_percentile(risk_path, ids)
+        risk_target = {
+            "mode": "legacy-oof",
+            "source": "procova-simulation results/oof_scores.csv",
+            "column": "score_combined",
+            "definition": "percentile of cross-fitted out-of-fold "
+                          "clinical+imaging Cox score within the "
+                          "422-patient cohort (teacher folds differ "
+                          "from student folds)",
+            "leakage_safe": False,
+        }
+
     results: dict = {"n": len(ids), "seed": SEED, "volume": {}, "risk": {},
-                     "risk_target": {
-                         "source": "procova-simulation results/oof_scores.csv",
-                         "column": "score_combined",
-                         "definition": "percentile of cross-fitted "
-                                       "out-of-fold clinical+imaging Cox "
-                                       "score within the 422-patient cohort",
-                     }}
+                     "risk_target": risk_target}
     preds = pd.DataFrame({"PatientID": ids, "gt_volume_cm3": volume,
-                          "cox_percentile": cox_pct,
                           "survival_days": times, "event": events})
+    if args.risk_mode == "nested":
+        preds["cox_reference_eta"] = ref_eta
+        preds["cox_reference_percentile"] = ref_pct
+    else:
+        preds["cox_percentile"] = cox_pct
     for cond in ("contour", "raw"):
         X = z[f"emb_{cond}"]
         for head_name in ("ridge", "random_forest", "mlp"):
@@ -437,13 +653,23 @@ def main() -> None:
             preds[f"pred_log10vol_{key}"] = p
             print(key, results["volume"][key], flush=True)
         # risk head: ridge on embeddings -> Cox percentile
-        p_risk = oof_predict(X, cox_pct, folds, "ridge")
-        results["risk"][f"{cond}_ridge"] = {
-            "spearman_vs_cox_percentile":
-                float(stats.spearmanr(cox_pct, p_risk).statistic),
-            "mae_percentile_points": float(np.mean(np.abs(p_risk - cox_pct))),
-            "survival_c_index": c_index(times, events, p_risk),
-        }
+        if args.risk_mode == "nested":
+            p_risk, alphas = oof_predict_per_fold_targets(
+                X, y_by_fold, folds, "ridge")
+            results["risk"][f"{cond}_ridge"] = risk_metrics(
+                p_risk, ref_eta, ref_pct, times, events)
+            results["risk"][f"{cond}_ridge"]["alphas_by_fold"] = alphas
+        else:
+            p_risk, alphas = oof_predict(
+                X, cox_pct, folds, "ridge", return_alphas=True)
+            results["risk"][f"{cond}_ridge"] = {
+                "spearman_vs_cox_percentile":
+                    float(stats.spearmanr(cox_pct, p_risk).statistic),
+                "mae_percentile_points":
+                    float(np.mean(np.abs(p_risk - cox_pct))),
+                "survival_c_index": c_index(times, events, p_risk),
+                "alphas_by_fold": alphas,
+            }
         preds[f"pred_cox_pct_{cond}_ridge"] = p_risk
         print(f"risk {cond}_ridge", results["risk"][f"{cond}_ridge"], flush=True)
 
@@ -481,6 +707,13 @@ def main() -> None:
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    if nested_result is not None:
+        # Aggregate provenance only: full records carry training-ID-set
+        # hashes (participant-level provenance) and stay private.
+        with open(out_dir / "nested_teacher_provenance.json", "w",
+                  encoding="utf-8") as f:
+            json.dump([r.to_public_dict()
+                       for r in nested_result.provenance], f, indent=2)
     preds.to_csv(out_dir / "oof_predictions.csv", index=False)
     with open(out_dir / "summary.json", "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2)

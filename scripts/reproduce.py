@@ -12,8 +12,9 @@ regenerates both figures from the committed results into
 ``build/figures/`` (the committed ``figures/`` are left untouched).
 
 Full mode (needs the NSCLC-Radiomics DICOM data, the companion
-medical-vlm-eval rows, the procova-simulation cross-fitted OOF scores,
-and the
+medical-vlm-eval rows, the procova-simulation cross-fitted OOF scores
+(for the calibration risk reference; the risk head itself now
+generates nested teacher targets and needs no score file), and the
 full requirements including PyTorch)::
 
     python scripts/reproduce.py --full \
@@ -23,7 +24,12 @@ full requirements including PyTorch)::
 
 runs embedding extraction (writes ``results/embeddings.npz``, ~44 MB,
 gitignored and therefore not committed), head/adapter/partial-FT
-training, VLM calibration, and figure generation, in that order.
+training (risk target nested by default; see
+``finetune.train_heads --help``), VLM calibration, and figure
+generation, in that order. Without ``--risk-scores`` the calibration
+step now fails loudly instead of falling back to full-cohort
+apparent Cox percentiles (that legacy fallback is disabled by
+default; see ``finetune.calibrate_vlm --help``).
 Expect roughly 20 min for extraction plus ~30 min for training on
 4 CPU cores; the adapter and last-block fine-tune dominate.
 """
@@ -128,8 +134,7 @@ def full(data_root: str, eval_rows: str, risk_scores: str | None) -> int:
         [sys.executable, "-m", "finetune.extract_embeddings",
          "--data-root", data_root],
         [sys.executable, "-m", "finetune.train_heads",
-         "--data-root", data_root]
-        + (["--risk-scores", risk_scores] if risk_scores else []),
+         "--data-root", data_root],
         [sys.executable, "-m", "finetune.calibrate_vlm",
          "--eval-rows", eval_rows]
         + (["--risk-scores", risk_scores] if risk_scores else []),
@@ -158,8 +163,9 @@ def main() -> int:
                          "(required with --full)")
     ap.add_argument("--risk-scores",
                     help="procova-simulation results/oof_scores.csv "
-                         "(cross-fitted OOF scores; optional, see "
-                         "finetune.train_heads --help)")
+                         "(cross-fitted OOF scores; required by the "
+                         "calibration step in full mode, not by the "
+                         "nested risk head)")
     ap.add_argument("--figures-dir", default=str(ROOT / "build" / "figures"),
                     help="where smoke mode writes regenerated figures "
                          "(default: build/figures)")

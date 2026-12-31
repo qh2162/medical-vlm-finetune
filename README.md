@@ -161,10 +161,12 @@ building (details in
   contour-vs-raw delta isolates only the drawn contour plus scale
   bar (removed together), conditional on annotation-assisted slice
   selection (see Limitations). Ground truth: segmented tumor
-  volume; secondary target: percentile of the cross-fitted
-  out-of-fold Cox clinical+imaging score from
-  [procova-simulation](https://github.com/qh2162/procova-simulation)
-  (`results/oof_scores.csv`, `score_combined`, pooled OOF C-index
+  volume; secondary target: Cox clinical+imaging risk percentile
+  generated nested inside each student outer fold (below; the
+  historical flat target was the percentile of the cross-fitted
+  out-of-fold score from
+  [procova-simulation](https://github.com/qh2162/procova-simulation),
+  `results/oof_scores.csv`, `score_combined`, pooled OOF C-index
   0.606); survival for C-index checks.
 - **Correction (2026-12-31) — teacher-target leakage.** An earlier
   version of this README claimed the target being out-of-fold meant
@@ -177,14 +179,21 @@ building (details in
   teacher fit behind each student-training target (every fold; all
   training targets at least 50% exposed), and the percentile
   transform ranked scores over the full 422-patient cohort.
-  Historical risk-head and risk-calibration numbers below are
-  therefore **methodologically compromised** and are preserved
-  unchanged, with provenance, pending a nested-target rerun; they
-  should not be quoted as clean out-of-fold estimates. Volume
-  results do not use the Cox target and are unaffected by this
-  defect. (Before the OOF target, an even earlier version used
-  full-cohort apparent Cox scores; replacing those reduced but did
-  not eliminate the leakage.)
+  Historical risk-head and risk-calibration numbers are therefore
+  **methodologically compromised**, are preserved unchanged with
+  provenance, and should not be quoted as clean out-of-fold
+  estimates. A nested-target rerun of the risk head has since been
+  run under the frozen protocol in
+  [`results/nested_teacher/PROTOCOL.md`](results/nested_teacher/PROTOCOL.md)
+  (student folds and alpha rule held fixed; teacher refit nested
+  inside each student outer fold); its numbers are reported in the
+  risk section below and supersede the historical risk-head numbers
+  as the leakage-safe estimate under this student protocol. The
+  n = 40 risk-calibration numbers were **not** rerun and remain
+  reference-contaminated. Volume results do not use the Cox target
+  and are unaffected by this defect. (Before the OOF target, an
+  even earlier version used full-cohort apparent Cox scores;
+  replacing those reduced but did not eliminate the leakage.)
 - **Erratum (2026-12-31) — attention-adapter reproducibility defect
   and target-normalization leakage.** Two distinct defects were found
   in `finetune/train_heads.py`. (1) A later polish commit dedented
@@ -206,11 +215,20 @@ building (details in
   are therefore not strictly out-of-fold. Normalization is now
   computed inside each training fold, guarded by a held-out-target
   perturbation test. All historical numerical results and
-  predictions are preserved unchanged; no result was replaced.
-- Protocol: patient-level 5-fold CV stratified by volume quintile
+  predictions are preserved unchanged; no result was replaced.- Protocol: patient-level 5-fold CV stratified by volume quintile
   (seed 42). Volume numbers below are out-of-fold under this
-  protocol; risk numbers carry the correction above. No patient
-  appears in train and test of the same student fold.
+  protocol. Nested risk numbers are out-of-fold with the teacher
+  nested inside each student fold: per outer fold, training targets
+  are inner-cross-fitted within the outer-training partition
+  (5 event-stratified inner folds, seed 123; percentile
+  `rank/(n_train+1)*100` within that partition) and the held-out
+  reference comes from a teacher fit on the outer-training
+  partition only (train-referenced percentile), with per-fit
+  aggregate per-fit provenance (fold, role, counts, lambda; the
+  training-ID-set hashes are participant-level provenance and are
+  withheld) in `results/nested_teacher/provenance.json`. Historical risk numbers
+  carry the correction above. No patient appears in train and test
+  of the same student fold.
 - Models: ridge / random forest / MLP heads on frozen DINOv2-S CLS
   embeddings (384-d); attention-pooling adapter over patch tokens
   (~50k trainable params, 60 epochs); partial fine-tuning of the last
@@ -330,46 +348,66 @@ Practical implication: **if you must use a VLM as a measurement
 device, budget 30-40 labeled cases for a calibration layer before
 budgeting anything for fine-tuning.**
 
-### Risk prediction (secondary) — methodologically compromised
+### Risk prediction (secondary) — nested rerun; historical numbers compromised
 
-**Correction (2026-12-31):** the historical numbers in this section
-are preserved for provenance but are methodologically compromised
-by teacher-target leakage (see Methods): the Cox teacher was not
-nested within the student folds, so student-test outcomes entered
-student-training targets through the teacher, and the percentile
-reference was computed over the full cohort. Do not quote them as
-clean out-of-fold estimates.
+**Nested rerun (2026-12-31).** With the teacher nested inside each
+student outer fold and the student protocol held fixed
+(volume-quintile folds seed 42, `StandardScaler` + RidgeCV
+generalized-cross-validation alpha rule; frozen protocol in
+[`results/nested_teacher/PROTOCOL.md`](results/nested_teacher/PROTOCOL.md),
+aggregate results in `results/nested_teacher/summary.json`):
 
-Ridge on contour embeddings was observed to predict the
-cross-fitted OOF Cox risk percentile with rho 0.63, MAE 18.4
-points, survival C-index 0.56 (raw input: rho 0.46, MAE 21.5,
-C-index 0.55), against the same contaminated reference. The
+| Method | Spearman vs reference eta | Spearman vs reference percentile | MAE (percentile points) | Survival C-index |
+|---|---|---|---|---|
+| Frozen embeddings + ridge (contour) | 0.597 | 0.604 | 18.9 | 0.560 |
+| Frozen embeddings + ridge (raw) | 0.420 | 0.424 | 21.6 | 0.553 |
+
+The held-out reference itself (per-fold teachers fit on 337-338
+patients) has pooled survival C-index 0.604. Primary metrics are
+Spearman vs reference eta and survival C-index; percentile MAE is
+secondary because the reference teacher (n ~ 337) is slightly
+stronger than the inner teachers (n ~ 270) behind the training
+targets. Only aggregate results and aggregate per-fit provenance
+(counts and lambdas, no training-ID-set hashes) are committed for
+this rerun; patient-keyed predictions, fold assignments, individual
+risk targets, and full participant-level provenance stay private,
+and no new patient-level rows were added.
+
+**Historical numbers (compromised, preserved for provenance).**
+Ridge on contour embeddings was observed to predict the flat
+cross-fitted OOF Cox risk percentile with rho 0.632, MAE 18.4
+points, survival C-index 0.557 (raw input: rho 0.455, MAE 21.5,
+C-index 0.553), against the contaminated reference described in
+Methods. Do not quote these as clean out-of-fold estimates. The
 comparison to the VLM's risk impression (rho 0.63, MAE 18.7 on
-n = 40) and to the full radiomics Cox model (CV C-index 0.608)
-is likewise not a clean ordering — a single slice is not a
-prognostic model.
+n = 40, also reference-contaminated and not rerun) and to the full
+radiomics Cox model (CV C-index 0.608) is likewise not a clean
+ordering — a single slice is not a prognostic model.
 
-**How large is the bias? Not established.** Two exploratory,
-uncontrolled anchors exist and neither isolates leakage alone.
-(i) Moving from the earlier full-cohort apparent target (maximal
-teacher leakage) to the mismatched-fold OOF target changed contour
-rho by only -0.006 under the same student protocol, which suggests
-— but does not prove — that the leakage component alone may be
-small (an exploratory, uncontrolled estimate of order 0.01 rho or
-less); the evaluation reference changed at the same time, so this
-is not a controlled bound. (ii) A later leakage-safe
-(nested-target) student trained locally under a different protocol
-(weaker inner-cross-fitted teacher on ~270 vs ~337 patients,
-event-stratified outer folds, different alpha selection) observed
-contour rho 0.586, i.e. 0.046 below the historical 0.632. That
-observed 0.046 difference bundles weaker-teacher and protocol
-differences with any leakage effect; it is not a proven upper
-bound on leakage impact and must not be attributed to leakage
-alone. Equally, anchor (i) must not be used to minimize the
-defect. Only a nested rerun holding the student
-protocol fixed can separate the components; it has not been run.
-Historical numbers are not replaced by the leakage-safe local
-numbers until protocol comparability is established.
+**What the nested-vs-historical difference does and does not show.**
+Contour percentile rho moves 0.632 -> 0.604 and raw 0.455 -> 0.424
+(MAE 18.4 -> 18.9 and 21.5 -> 21.6; C-index 0.557 -> 0.560 and
+0.553 -> 0.553). This difference bundles at least four components
+and must not be attributed to leakage alone, nor used to minimize
+the defect: (1) removal of held-out-outcome exposure through the
+teacher; (2) weaker/noisier training targets — inner teachers
+train on ~270 patients vs ~337 for the historical teacher fits,
+and each training label is cross-fitted rather than from a model
+that saw most of the cohort; (3) percentile definition change
+(within-training-partition ranks and a train-referenced reference
+vs full-cohort ranks); (4) reference change (per-fold reference
+teachers vs one flat mismatched-fold OOF score). Fold scheme and
+student alpha rule were held fixed, so they contribute nothing by
+construction — unlike an earlier local leakage-safe run under
+event-stratified folds with a different alpha rule (contour rho
+0.586), which is not comparable to either number here. As a
+control, rerunning the historical flat-target workflow in the
+rerun environment reproduced the committed historical predictions
+exactly (max abs difference 0.0), so environment drift does not
+explain the difference. The pure leakage component remains not
+isolated; what the rerun establishes is the leakage-safe estimate
+under this student protocol, and that the historical numbers were
+not it.
 
 ## Limitations
 
@@ -410,10 +448,15 @@ numbers until protocol comparability is established.
   fine-tuning was run at a single lr/epoch setting (see above);
   small differences between methods, and the fine-tuning mechanism,
   should not be over-interpreted.
-- Risk-head and risk-calibration results are methodologically
-  compromised by teacher-target leakage (see Methods correction);
-  a nested-target rerun is pending. Volume results are unaffected
-  by that defect.
+- Historical risk-head and risk-calibration results are
+  methodologically compromised by teacher-target leakage (see
+  Methods correction). The nested risk-head rerun supersedes the
+  historical risk-head numbers under the same student protocol,
+  but its delta to them bundles weaker inner teachers, percentile
+  and reference changes with leakage removal, so it does not
+  isolate the leakage effect. Risk calibration (n = 40) was not
+  rerun and remains reference-contaminated. Volume results are
+  unaffected by that defect.
 - Not clinical advice; research evaluation on public data only.
 
 ## Data availability, ethics, and intended use
@@ -480,8 +523,11 @@ be run directly:
 
 ```bash
 python -m finetune.extract_embeddings --data-root /path/to/nsclc-radiomics
-python -m finetune.train_heads --data-root /path/to/nsclc-radiomics \
-    --risk-scores /path/to/procova-simulation/results/oof_scores.csv
+python -m finetune.train_heads --data-root /path/to/nsclc-radiomics
+# risk target nested by default; --risk-mode legacy-oof --risk-scores ...
+# reproduces the compromised historical target for provenance only
+python scripts/rerun_nested_risk.py --data-root /path/to/nsclc-radiomics \
+    --patient-out-dir /path/outside/repo/nested_risk_patient_level
 python -m finetune.calibrate_vlm \
     --eval-rows /path/to/medical-vlm-eval/results/eval_rows.csv \
     --risk-scores /path/to/procova-simulation/results/oof_scores.csv
@@ -512,10 +558,13 @@ match the predictions.
 finetune/
   render.py             DICOM -> largest-tumor slice (contour / raw)
   extract_embeddings.py frozen DINOv2-S embeddings + cached tensors
+  nested_teacher.py     nested Cox teacher targets + provenance
   train_heads.py        heads, contour geometry, adapter, partial FT
   calibrate_vlm.py      calibration layer on zero-shot VLM outputs
   figures.py            regenerate figures from committed results
 scripts/reproduce.py    one-command smoke / full reproduction
+scripts/rerun_nested_risk.py  nested risk-head rerun (aggregate out)
+results/nested_teacher/ frozen protocol, aggregate summary, provenance
 tests/                  unit, smoke, and committed-results tests
 results/                OOF predictions + summary JSON (embeddings excluded)
 figures/  examples/     README figures and example input slices

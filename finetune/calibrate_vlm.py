@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -73,7 +74,21 @@ def main() -> None:
                          "reference percentile is recomputed from "
                          "score_combined instead of the eval-rows "
                          "cox_percentile column")
+    ap.add_argument("--allow-legacy-apparent-fallback",
+                    action="store_true",
+                    help="explicitly opt in to the legacy fallback that "
+                         "uses the eval-rows cox_percentile column "
+                         "(full-cohort apparent Cox scores) when "
+                         "--risk-scores is omitted. Disabled by default: "
+                         "apparent scores leak held-out outcomes into "
+                         "the risk reference.")
     args = ap.parse_args()
+    if not args.risk_scores and not args.allow_legacy_apparent_fallback:
+        ap.error("--risk-scores is required: the legacy fallback to "
+                 "the eval-rows cox_percentile column uses full-cohort "
+                 "apparent Cox scores and leaks held-out outcomes. "
+                 "Pass --risk-scores, or explicitly opt in with "
+                 "--allow-legacy-apparent-fallback.")
     df = pd.read_csv(args.eval_rows)
     gt = df["shape_volume_cm3"].to_numpy(float)
     vlm = df["vlm_estimated_volume_cm3"].to_numpy(float)
@@ -106,9 +121,10 @@ def main() -> None:
         print(method, out["volume"][method], flush=True)
 
     # risk percentile: affine correction, LOO. Reference is the
-    # cross-fitted OOF Cox percentile when --risk-scores is given;
-    # the eval-rows cox_percentile column derives from full-cohort
-    # apparent scores and is kept only as a legacy fallback.
+    # cross-fitted OOF Cox percentile when --risk-scores is given.
+    # The eval-rows cox_percentile column derives from full-cohort
+    # apparent scores; it is reachable only via the explicit
+    # --allow-legacy-apparent-fallback opt-in (enforced above).
     if args.risk_scores:
         cox = load_oof_risk_percentile(
             Path(args.risk_scores),
@@ -121,7 +137,19 @@ def main() -> None:
                           "422-patient cohort",
         }
     else:
+        warnings.warn(
+            "using LEGACY full-cohort apparent Cox percentiles via "
+            "--allow-legacy-apparent-fallback; held-out outcomes leak "
+            "into this reference and the risk numbers are NOT "
+            "leakage-safe", UserWarning, stacklevel=2)
         cox = df["cox_percentile"].to_numpy(float)
+        out["risk_target"] = {
+            "source": "eval-rows cox_percentile column",
+            "definition": "LEGACY full-cohort apparent Cox percentile "
+                          "(explicit opt-in)",
+            "legacy_apparent_fallback": True,
+            "leakage_safe": False,
+        }
     impression = df["vlm_risk_percentile_0to100"].to_numpy(float)
     for name, fn in (("raw", lambda a, b, c: c),
                      ("affine", None)):

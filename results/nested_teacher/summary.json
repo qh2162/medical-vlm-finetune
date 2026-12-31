@@ -1,0 +1,115 @@
+{
+  "n": 422,
+  "seed": 42,
+  "protocol": "results/nested_teacher/PROTOCOL.md",
+  "risk_target": {
+    "mode": "nested",
+    "definition": "per-outer-fold inner-cross-fitted Cox teacher percentile within the outer-training partition (rank/(n_train+1)*100); held-out reference from a teacher fit on the outer-training partition only, train-referenced percentile",
+    "leakage_safe": true
+  },
+  "inputs_sha256": {
+    "features_merged_clinical.csv": "63345eb0bec6fbe3c44a044d3e8d66c958cd612479424e1b37f4f59ff9e3b15b",
+    "embeddings.npz": "1bacfec0dc1f00581e6ff3e8e63f82df1b3feabbb44be8b68d8d0fc7efc38785",
+    "oof_scores.csv": "7462022948edfb71804c2ab0618756d879f223c74b4ce73424f5b87e16efb0d7"
+  },
+  "teacher": {
+    "n_fits": 30,
+    "lambdas_by_fit": {
+      "outer0/inner0": 1000.0,
+      "outer0/inner1": 100.0,
+      "outer0/inner2": 1000.0,
+      "outer0/inner3": 1000.0,
+      "outer0/inner4": 100.0,
+      "outer0/reference": 1000.0,
+      "outer1/inner0": 1000.0,
+      "outer1/inner1": 1000.0,
+      "outer1/inner2": 1000.0,
+      "outer1/inner3": 1000.0,
+      "outer1/inner4": 1000.0,
+      "outer1/reference": 1000.0,
+      "outer2/inner0": 1000.0,
+      "outer2/inner1": 1000.0,
+      "outer2/inner2": 1000.0,
+      "outer2/inner3": 1000.0,
+      "outer2/inner4": 1000.0,
+      "outer2/reference": 1000.0,
+      "outer3/inner0": 100.0,
+      "outer3/inner1": 1000.0,
+      "outer3/inner2": 1000.0,
+      "outer3/inner3": 1000.0,
+      "outer3/inner4": 1000.0,
+      "outer3/reference": 1000.0,
+      "outer4/inner0": 1000.0,
+      "outer4/inner1": 1000.0,
+      "outer4/inner2": 1000.0,
+      "outer4/inner3": 1000.0,
+      "outer4/inner4": 1000.0,
+      "outer4/reference": 1000.0
+    },
+    "reference_eta_survival_c_index": 0.603941115103744,
+    "seconds": 98.2
+  },
+  "risk": {
+    "contour_ridge": {
+      "spearman_vs_reference_eta": 0.5969380378120188,
+      "spearman_vs_reference_percentile": 0.6037406516589743,
+      "mae_percentile_points": 18.864019244248464,
+      "survival_c_index": 0.560287469572273,
+      "alphas_by_fold": [
+        398.1071705534973,
+        398.1071705534973,
+        251.18864315095823,
+        398.1071705534973,
+        158.48931924611142
+      ]
+    },
+    "raw_ridge": {
+      "spearman_vs_reference_eta": 0.4196970244957135,
+      "spearman_vs_reference_percentile": 0.42415459533604855,
+      "mae_percentile_points": 21.593613146604724,
+      "survival_c_index": 0.5525095629998841,
+      "alphas_by_fold": [
+        1000.0,
+        1000.0,
+        630.9573444801937,
+        630.9573444801937,
+        398.1071705534973
+      ]
+    }
+  },
+  "historical_control": {
+    "note": "Historical flat mismatched-fold target rerun in this environment; methodologically compromised, control/bridge only, not a leakage-safe claim.",
+    "reference_spearman_nested_eta_vs_historical_score": 0.957479063559292,
+    "contour_ridge": {
+      "spearman_vs_cox_percentile": 0.632352803806032,
+      "mae_percentile_points": 18.400634339094534,
+      "survival_c_index": 0.5574591399095862,
+      "alphas_by_fold": [
+        158.48931924611142,
+        251.18864315095823,
+        251.18864315095823,
+        251.18864315095823,
+        251.18864315095823
+      ],
+      "nested_pred_spearman_vs_historical_percentile": 0.5934819572523202,
+      "max_abs_diff_vs_committed_predictions": 0.0,
+      "committed_spearman_vs_cox_percentile": 0.632352803806032
+    },
+    "raw_ridge": {
+      "spearman_vs_cox_percentile": 0.455198336214332,
+      "mae_percentile_points": 21.474772002379375,
+      "survival_c_index": 0.5527877593601483,
+      "alphas_by_fold": [
+        630.9573444801937,
+        630.9573444801937,
+        630.9573444801937,
+        630.9573444801937,
+        630.9573444801937
+      ],
+      "nested_pred_spearman_vs_historical_percentile": 0.4310464903034059,
+      "max_abs_diff_vs_committed_predictions": 0.0,
+      "committed_spearman_vs_cox_percentile": 0.455198336214332
+    }
+  },
+  "wall_seconds": 100.6
+}
