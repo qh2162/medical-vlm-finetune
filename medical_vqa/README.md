@@ -36,6 +36,7 @@ configs/                training + single-variable ablation YAMLs
 results/                aggregate result JSONs (no per-item records)
 figures/                figure PDFs/PNGs from measured values
 tests/                  conversion + dual-track tests
+closeout/               GRPO (C1) + ROI probe closeout, aggregate results
 ```
 
 ## Archive provenance
@@ -129,6 +130,18 @@ harm signal (see `ABLATION_PLAN.md` for the pre-registration).
 
 Full write-up with provenance labels: `REPORT.md`. Taxonomy detail: REPORT.md Section 4.7
 (aggregate counts only; per-item examples are not redistributed).
+
+Follow-up arms (2026-12-31, see [`closeout/`](closeout/README.md)):
+GRPO from B1 (C1, beta=0) scored 0.8334 vs B1 0.8340, paired 95% CI
+[-0.0089, +0.0073] — NO WIN for the evaluated step-20 checkpoint;
+training stopped prematurely at step 21/80 on a zero-variance batch
+(grad_norm 0.0), so the full 80-step protocol was not fairly tested.
+A 50-question validation ROI crop probe was unfavorable (full image
+0.8333, random crop 0.6800, predicted ROI crop 0.5400, fallback
+1/50); parse success is not localization accuracy and no
+localization claim is made. Both lines are deferred; B1 remains the
+recommended configuration and the supplementary judge track is
+unchanged.
 
 ## Method
 

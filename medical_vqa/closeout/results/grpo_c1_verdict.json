@@ -1,0 +1,174 @@
+{
+  "n": 1061,
+  "b1_overall": 0.834,
+  "candidate_overall": 0.8334,
+  "delta": -0.0006,
+  "delta_ci95": [
+    -0.0089,
+    0.0073
+  ],
+  "criteria": {
+    "b1_overall": 0.834,
+    "win_overall_min": 0.854,
+    "win_delta_min": 0.02,
+    "max_yes_gap_worsening": 0.02,
+    "min_color": 0.85,
+    "max_position_regression": 0.02,
+    "mean_answer_length_range": [
+      1.0,
+      2.5
+    ],
+    "max_empty_answer_rate": 0.01,
+    "max_open_exact_regression": 0.01
+  },
+  "mcnemar_closed": {
+    "b1_only_correct": 5,
+    "candidate_only_correct": 4,
+    "p_exact": 1.0,
+    "n_closed": 416
+  },
+  "yes_gap": {
+    "b1": -0.0028,
+    "candidate": -0.0085,
+    "n_yesno": 355
+  },
+  "color_candidate": 0.9118,
+  "position": {
+    "b1": 0.7343,
+    "candidate": 0.7392
+  },
+  "open_exact": {
+    "b1": 0.7581,
+    "candidate": 0.755
+  },
+  "mean_answer_length_tokens": 1.42,
+  "empty_answer_rate": 0.0,
+  "guardrails": {
+    "yes_gap_worsening_ok": true,
+    "color_ok": true,
+    "position_ok": true,
+    "mean_length_ok": true,
+    "empty_rate_ok": true,
+    "open_exact_ok": true
+  },
+  "candidate_summary": {
+    "n_total": 1061,
+    "closed_accuracy": {
+      "n": 416,
+      "score": 0.851,
+      "ci95": [
+        0.8173,
+        0.8846
+      ]
+    },
+    "open_recall": {
+      "n": 645,
+      "score": 0.8221,
+      "ci95": [
+        0.7952,
+        0.8491
+      ]
+    },
+    "open_exact_match": {
+      "n": 645,
+      "score": 0.755,
+      "ci95": [
+        0.7225,
+        0.7891
+      ]
+    },
+    "overall": {
+      "n": 1061,
+      "score": 0.8334,
+      "ci95": [
+        0.8112,
+        0.8542
+      ]
+    },
+    "mean_answer_length_tokens": 1.42,
+    "by_category": {
+      "Abnormality": {
+        "n": 150,
+        "score": 0.7028,
+        "ci95": [
+          0.6283,
+          0.775
+        ]
+      },
+      "Color": {
+        "n": 34,
+        "score": 0.9118,
+        "ci95": [
+          0.7941,
+          1.0
+        ]
+      },
+      "KG": {
+        "n": 148,
+        "score": 0.7884,
+        "ci95": [
+          0.7254,
+          0.8506
+        ]
+      },
+      "Modality": {
+        "n": 108,
+        "score": 0.9537,
+        "ci95": [
+          0.9074,
+          0.9907
+        ]
+      },
+      "Organ": {
+        "n": 253,
+        "score": 0.8959,
+        "ci95": [
+          0.8564,
+          0.9328
+        ]
+      },
+      "Plane": {
+        "n": 58,
+        "score": 1.0,
+        "ci95": [
+          1.0,
+          1.0
+        ]
+      },
+      "Position": {
+        "n": 186,
+        "score": 0.7392,
+        "ci95": [
+          0.6819,
+          0.7984
+        ]
+      },
+      "Quantity": {
+        "n": 52,
+        "score": 0.7308,
+        "ci95": [
+          0.6154,
+          0.8462
+        ]
+      },
+      "Shape": {
+        "n": 7,
+        "score": 1.0,
+        "ci95": [
+          1.0,
+          1.0
+        ]
+      },
+      "Size": {
+        "n": 65,
+        "score": 0.9385,
+        "ci95": [
+          0.8769,
+          0.9846
+        ]
+      }
+    }
+  },
+  "verdict": "NO WIN",
+  "note": "C-series follow-on on the same SLAKE benchmark used by the B-series; not an untouched confirmatory test. Selection/tuning used train/val only."
+}
