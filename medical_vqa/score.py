@@ -21,6 +21,31 @@ Metrics (LLaVA-Med protocol):
             open: token recall), matching how published overall numbers
             combine the two
 
+Token-recall limitations (measured 2026-12-31; the metric is kept
+unchanged for comparability, but read it as a lenient upper bound):
+  * No precision term, so recall is monotone in answer length and
+    gameable: adding tokens can never lower it. A constant 50-token
+    "shotgun" answer (the 50 most frequent gold tokens, identical for
+    every question) scores SLAKE open recall 0.831 -- above B1's
+    0.822, essentially B2's 0.833 -- with exact match 0.000. The
+    short-phrase prompt and short observed answers (mean ~1.6 tokens)
+    keep this latent in the reported runs, but recall is not
+    comparable across systems/prompts with different verbosity.
+  * Partial credit is lexical, not semantic: "lower right lung" ->
+    "lower left lung" scores 0.667 despite the laterality flip, and
+    "no pneumothorax" -> "pneumothorax" scores 0.5 despite the dropped
+    negation; correct paraphrases can score low ("left and top" ->
+    "upper left" = 0.333). Recall 1.0 is not correctness (extra or
+    reordered tokens are free: "lung" -> "lung heart" = 1.0).
+  * Normalization deletes punctuation rather than spacing it
+    ("2.5" -> "25", hyphenated terms fuse); articles are dropped but
+    "and" is retained.
+  * Overall mixes closed exact match (binary) with open token recall
+    (partial), inflating it relative to an all-exact number (B1 open
+    recall 0.8216 vs open exact 0.7581). Always report open exact
+    match and mean answer length alongside recall; the judge track is
+    the semantic estimate, exact match the floor.
+
 Usage:
     python score.py predictions.jsonl
     python score.py predictions.jsonl --out results.json --bootstrap 2000
@@ -54,7 +79,11 @@ def normalize(text):
 
 
 def token_recall(gold, prediction):
-    """Fraction of gold tokens present in the prediction (multiset)."""
+    """Fraction of gold tokens present in the prediction (multiset).
+
+    Lenient and length-gameable (no precision term); see the module
+    docstring for measured limitations before comparing systems.
+    """
     gold_tokens = normalize(gold).split()
     if not gold_tokens:
         return 0.0

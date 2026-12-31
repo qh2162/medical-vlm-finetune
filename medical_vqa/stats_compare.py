@@ -18,45 +18,48 @@ guardrail. Win bars are pre-registered in ABLATION_PLAN.md:
 SLAKE overall +2 points, VQA-RAD +3 points, paired CI excluding 0,
 Color >= 0.20.
 
-Records are paired by question_id/id when present, else by row order
-(gold and answer_type must then match row by row, or it aborts).
+Records are paired strictly (strict_pairing.py): a stable
+question_id/id is required, ids must be unique and identical as sets,
+and question text, answer_type, exact gold, category/dataset/split,
+and image identity (when present) must match per id. Positional
+pairing is refused unless --allow-positional is passed (field checks
+still apply). Prediction files written before 2026-12-31 carry no
+image field; those pairs are flagged image_unverified in the verdict
+(--require-image rejects them instead). Strict pairing of the
+published SLAKE B1/B2 files succeeds for all 1061 rows (ids,
+question, gold, answer_type, category match; image unverified), so
+the published delta/CI/McNemar and the NO WIN verdict are unchanged.
 """
 
 import argparse
 import json
 import math
+import os
 import random
 import sys
 from collections import defaultdict
 
-from score import exact_match, load_predictions, normalize, primary_score
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from score import exact_match, load_predictions, normalize, primary_score  # noqa: E402
+from strict_pairing import PairingError, strict_pair  # noqa: E402
 
 
-def pair_records(base, cand):
-    def key(rec, i):
-        for field in ("question_id", "id"):
-            if rec.get(field) is not None:
-                return str(rec[field])
-        return f"row{i}"
+def pair_records_with_meta(base, cand, *, require_image=False,
+                           allow_positional=False):
+    """Strictly pair records; exit with the pairing error if invalid."""
+    try:
+        return strict_pair(base, cand, require_image=require_image,
+                           allow_positional=allow_positional)
+    except PairingError as exc:
+        sys.exit(f"strict pairing failed: {exc}")
 
-    cand_by_key = {}
-    for i, rec in enumerate(cand):
-        k = key(rec, i)
-        if k in cand_by_key:
-            sys.exit(f"duplicate key in candidate file: {k}")
-        cand_by_key[k] = rec
-    pairs = []
-    for i, rec in enumerate(base):
-        k = key(rec, i)
-        if k not in cand_by_key:
-            sys.exit(f"baseline record {k} has no candidate match")
-        other = cand_by_key.pop(k)
-        if normalize(rec["gold"]) != normalize(other["gold"]):
-            sys.exit(f"gold mismatch for {k}: {rec['gold']!r} vs {other['gold']!r}")
-        pairs.append((rec, other))
-    if cand_by_key:
-        sys.exit(f"candidate has {len(cand_by_key)} unmatched records")
-    return pairs
+
+def pair_records(base, cand, *, require_image=False,
+                 allow_positional=False):
+    """Strictly paired (baseline, candidate) record tuples."""
+    return [(b, c) for b, c, _meta in pair_records_with_meta(
+        base, cand, require_image=require_image,
+        allow_positional=allow_positional)]
 
 
 def paired_bootstrap_ci(diffs, n_resamples=2000, seed=42):
@@ -115,13 +118,25 @@ def main():
     parser.add_argument("--dataset", choices=("slake", "vqa_rad"),
                         default="slake", help="sets the win bar (default slake)")
     parser.add_argument("--bootstrap", type=int, default=2000)
+    parser.add_argument("--require-image", action="store_true",
+                        help="reject pairs whose image identity is "
+                             "absent from both files (default: flag "
+                             "them image_unverified)")
+    parser.add_argument("--allow-positional", action="store_true",
+                        help="allow row-order pairing when ids are "
+                             "absent (all field checks still apply)")
     parser.add_argument("--out", help="also write the verdict JSON here")
     args = parser.parse_args()
 
     win_bar = 0.02 if args.dataset == "slake" else 0.03
     base = load_predictions(args.baseline)
     cand = load_predictions(args.candidate)
-    pairs = pair_records(base, cand)
+    paired = pair_records_with_meta(
+        base, cand, require_image=args.require_image,
+        allow_positional=args.allow_positional)
+    pairs = [(b, c) for b, c, _meta in paired]
+    n_image_unverified = sum(1 for _b, _c, meta in paired
+                             if meta["image_unverified"])
     n = len(pairs)
 
     base_scores = [primary_score(r) for r, _ in pairs]
@@ -172,6 +187,10 @@ def main():
     win = delta >= win_bar and ci[0] > 0 and color_ok
     verdict = {
         "dataset": args.dataset, "n": n,
+        "pairing": {"strict": True,
+                    "image_unverified": n_image_unverified,
+                    "require_image": args.require_image,
+                    "allow_positional": args.allow_positional},
         "baseline_overall": round(sum(base_scores) / n, 4),
         "candidate_overall": round(sum(cand_scores) / n, 4),
         "delta": round(delta, 4),
@@ -191,6 +210,10 @@ def main():
     }
 
     print(f"n = {n} paired questions ({args.dataset}, win bar +{win_bar:.0%})")
+    if n_image_unverified:
+        print(f"warning: image identity unverified for "
+              f"{n_image_unverified}/{n} pairs (no image field in "
+              f"either prediction file)")
     print(f"overall: baseline {verdict['baseline_overall']:.4f} -> "
           f"candidate {verdict['candidate_overall']:.4f}  "
           f"delta {delta:+.4f}  paired 95% CI [{ci[0]:+.4f}, {ci[1]:+.4f}]")

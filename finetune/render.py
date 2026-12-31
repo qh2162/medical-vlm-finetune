@@ -3,7 +3,19 @@
 Two input conditions, matching the companion medical-vlm-eval study:
 - ``contour``: soft-tissue window + red GTV contour + 5 cm scale bar
   (exactly what the zero-shot VLM saw).
-- ``raw``: soft-tissue window only, no contour, no scale bar.
+- ``raw``: soft-tissue window only, no contour, no scale bar --
+  i.e. contour-free, but **not annotation-free**: in both conditions
+  the slice itself is selected using the expert GTV annotation (the
+  slice of maximum tumor cross-sectional area). That is oracle slice
+  selection: the tumor is guaranteed present and maximally visible,
+  search/localization-in-volume is removed, and tumor z-location and
+  maximal-area information leak into every ``raw`` result. Read
+  ``raw`` numbers as performance *given* the GTV-selected slice, not
+  scan-level raw performance; the contour-vs-raw delta isolates only
+  the drawn contour plus scale bar (removed together, so confounded),
+  conditional on annotation-assisted slice selection. A deployable
+  pipeline would need automatic slice selection, whose errors are
+  not measured here.
 
 Ground truth (segmented volume, survival, Cox risk) comes from the
 feature/clinical tables, never from the rendered image.
@@ -101,8 +113,9 @@ def largest_slice_rgb(
         mask: Boolean GTV mask of the same shape.
         ps: Pixel spacing ``[row_mm, col_mm]`` (for the scale bar).
         condition: ``"contour"`` (red GTV outline + 5 cm scale bar, as
-            shown to the zero-shot VLM) or ``"raw"`` (windowed slice
-            only).
+            shown to the zero-shot VLM) or ``"raw"`` (contour-free
+            windowed slice). Both render the GTV-selected
+            largest-tumor slice; see the module docstring.
         size: Output height/width in pixels.
 
     Returns:
@@ -111,11 +124,14 @@ def largest_slice_rgb(
 
     Raises:
         ValueError: If ``condition`` is neither ``"contour"`` nor
-            ``"raw"``.
+            ``"raw"``, or the mask is empty (no largest-tumor slice
+            exists; previously slice 0 was rendered silently).
     """
     from PIL import Image, ImageDraw
     from scipy import ndimage
 
+    if not mask.any():
+        raise ValueError("empty GTV mask: no largest-tumor slice")
     z = int(np.argmax(mask.sum(axis=(0, 1))))
     img, m = vol[:, :, z], mask[:, :, z]
     lo, hi = 40 - 200, 40 + 200  # soft-tissue window WL40/WW400

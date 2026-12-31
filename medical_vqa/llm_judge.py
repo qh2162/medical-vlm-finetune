@@ -26,19 +26,26 @@ which matters because session filesystems are ephemeral (a completed
 run was lost that way on 2026-12-26; keep judge_cache.json with the
 archived results, see archive_results.py).
 
-Cache keys: when a prediction record carries dataset / split /
-model_tag / question_id (or id) -- in the JSONL itself, or supplied
-once via --dataset / --split / --model-tag -- the verdict is stored
-under the stable named key
-"named:<dataset>|<split>|<model_tag>|<question_id>", so the same
-question judged in a later session hits the same entry. Records
-without those fields fall back to a content hash of (judge model,
-rubric version, question, gold, prediction). Every cache entry stores
-the verdict, reason, judge model, and rubric version, plus the gold
-and prediction it graded; a lookup whose judge model or rubric
-version differs from the stored entry -- or whose gold/prediction no
-longer matches -- is a miss, never a silent reuse. Bump
-RUBRIC_VERSION whenever the rubric text changes.
+Cache (schema v2, judge_cache_strict.py): a verdict is stored under
+"v2:prompt:<sha256>", a fingerprint of the entire rendered prompt
+(rubric text + question + gold + prediction, exactly as sent) plus
+the judge model, generation config, endpoint, and rubric version
+label. Any change to any of those -- including rubric text edited
+without bumping RUBRIC_VERSION, or question text changed under the
+same dataset/split/model_tag/question_id -- is a miss, never a
+silent stale reuse. The identity fields (record fields, or
+--dataset / --split / --model-tag) are recorded in each entry as
+provenance only; they no longer decide reuse.
+
+Historical caches are preserved, not migrated: entries written
+under the old named/content-hash keys (all 1,290 entries in the
+historical judge_cache.json, which store no question and no prompt
+hash) stay in the cache file untouched but are unverifiable under
+v2 rules and are not reused. Their validity rests on question text
+and the v1 rubric text never having changed during those runs,
+which the cache itself cannot prove; reusing them requires
+re-judging or an explicit, documented reconstruction assumption.
+Judge results already computed from them are preserved unchanged.
 
 Usage:
     python llm_judge.py predictions.jsonl --dry-run     # print prompts
@@ -58,6 +65,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import judge_cache_strict  # noqa: E402
 import score as strict  # noqa: E402
 
 try:
@@ -68,6 +76,9 @@ except ImportError:  # normalized agreement column is optional
 MODEL_DEFAULT = "gemini-3.5-flash-lite"
 HOST = "generativelanguage.googleapis.com"
 RUBRIC_VERSION = "v1"
+# Part of the v2 cache fingerprint: changing generation settings must
+# not reuse verdicts produced under different settings.
+GENERATION_CONFIG = {"temperature": 0}
 
 RUBRIC = """You are grading a short answer to a medical visual question.
 You do not see the image. Judge only whether the predicted answer is
@@ -114,7 +125,7 @@ def _record_identity(record, dataset=None, split=None, model_tag=None):
     Record fields win; the keyword arguments fill gaps for files that
     do not carry them (the usual case: one predictions file is one
     dataset/split/model, named once on the command line). All four
-    parts must be present for a stable named key.
+    parts must be present for a complete provenance identity.
     """
     dataset = record.get("dataset") or dataset
     split = record.get("split") or split
@@ -126,6 +137,12 @@ def _record_identity(record, dataset=None, split=None, model_tag=None):
 
 
 def named_cache_key(record, dataset=None, split=None, model_tag=None):
+    """Legacy (pre-v2) named key, kept only to identify old entries.
+
+    It contains no prompt content and must not decide cache reuse;
+    lookup_cache never consults it. Historical entries under such
+    keys are preserved in the cache file but not reused.
+    """
     identity = _record_identity(record, dataset, split, model_tag)
     if identity is None:
         return None
@@ -133,6 +150,11 @@ def named_cache_key(record, dataset=None, split=None, model_tag=None):
 
 
 def content_cache_key(model, record):
+    """Legacy (pre-v2) content hash, kept only to identify old entries.
+
+    It hashes the rubric version label, not the rubric text, so it
+    must not decide cache reuse; lookup_cache never consults it.
+    """
     payload = json.dumps(
         [model, RUBRIC_VERSION, record.get("question", ""),
          record["gold"], record["prediction"]],
@@ -140,58 +162,59 @@ def content_cache_key(model, record):
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def prompt_fingerprint(model, record):
+    """v2 fingerprint of the exact prompt this record would send."""
+    return judge_cache_strict.prompt_hash(
+        build_prompt(record), model, GENERATION_CONFIG, HOST,
+        RUBRIC_VERSION)
+
+
 def cache_key(model, record, dataset=None, split=None, model_tag=None):
-    """Stable named key when identity fields exist, else content hash."""
-    return (named_cache_key(record, dataset, split, model_tag)
-            or content_cache_key(model, record))
+    """v2 prompt-fingerprint key for a record.
+
+    dataset/split/model_tag are accepted for call compatibility and
+    recorded as entry provenance by store_cache; they are not part
+    of the key, so identical prompts share a verdict and any prompt
+    change misses regardless of identity fields.
+    """
+    del dataset, split, model_tag  # provenance only, never reuse keys
+    return judge_cache_strict.cache_key(
+        build_prompt(record), model, GENERATION_CONFIG, HOST,
+        RUBRIC_VERSION)
 
 
-def _entry_valid(entry, model, record):
-    """A cached verdict is reusable only for the same judge setup and
-    the exact gold/prediction it graded. Rubric-version or judge-model
-    changes invalidate; so does a changed prediction under a reused
-    named key."""
-    return (isinstance(entry, dict)
-            and entry.get("model") == model
-            and entry.get("rubric") == RUBRIC_VERSION
-            and entry.get("gold", record["gold"]) == record["gold"]
-            and entry.get("prediction", record["prediction"])
-            == record["prediction"]
-            and entry.get("verdict") in VERDICT_SCORE)
+def _identity_dict(record, dataset=None, split=None, model_tag=None):
+    identity = _record_identity(record, dataset, split, model_tag)
+    if identity is None:
+        return None
+    return {"dataset": identity[0], "split": identity[1],
+            "model_tag": identity[2], "question_id": identity[3]}
 
 
 def lookup_cache(cache, model, record, dataset=None, split=None,
                  model_tag=None):
-    """Return (verdict, reason) from cache, or None on a miss.
+    """Return (verdict, reason) on an exact v2 fingerprint match.
 
-    Tries the named key first, then the legacy content-hash key, so
-    caches written before named keys existed still hit.
+    Legacy named/content-hash entries are preserved in the cache but
+    never reused (see module docstring).
     """
-    for key in (named_cache_key(record, dataset, split, model_tag),
-                content_cache_key(model, record)):
-        if key and key in cache and _entry_valid(cache[key], model,
-                                                  record):
-            entry = cache[key]
-            return entry["verdict"], entry.get("reason", "")
-    return None
+    del dataset, split, model_tag  # provenance only, never reuse keys
+    return judge_cache_strict.lookup(
+        cache, build_prompt(record), model, record, GENERATION_CONFIG,
+        HOST, RUBRIC_VERSION)
 
 
 def store_cache(cache, model, record, verdict, reason, dataset=None,
                 split=None, model_tag=None):
-    """Store a verdict under its named key (or content hash), with the
-    judge model, rubric version, and graded gold/prediction recorded
-    so cross-session reuse stays auditable."""
-    key = cache_key(model, record, dataset, split, model_tag)
-    identity = _record_identity(record, dataset, split, model_tag)
-    entry = {"verdict": verdict, "reason": reason,
-             "model": model, "rubric": RUBRIC_VERSION,
-             "gold": record["gold"], "prediction": record["prediction"]}
-    if identity is not None:
-        entry.update({"dataset": identity[0], "split": identity[1],
-                      "model_tag": identity[2],
-                      "question_id": identity[3]})
-    cache[key] = entry
-    return key
+    """Store a verdict under its v2 prompt-fingerprint key.
+
+    Existing legacy entries are left untouched. Identity fields are
+    recorded in the entry as provenance.
+    """
+    return judge_cache_strict.store(
+        cache, build_prompt(record), model, record, verdict, reason,
+        GENERATION_CONFIG, HOST, RUBRIC_VERSION,
+        identity=_identity_dict(record, dataset, split, model_tag))
 
 
 def load_cache(path):
@@ -224,7 +247,7 @@ def call_gemini(prompt, model, timeout=60):
     url = f"https://{HOST}/v1beta/models/{model}:generateContent"
     body = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0},
+        "generationConfig": GENERATION_CONFIG,
     }).encode("utf-8")
     request = urllib.request.Request(
         url, data=body, headers={"Content-Type": "application/json"},
@@ -277,7 +300,7 @@ def judge_records(records, model, cache, cache_path,
 
     Closed records are skipped (strict exact match already decides
     them). In dry-run mode prompts are printed and nothing is called.
-    dataset/split/model_tag fill in cache-key identity fields for
+    dataset/split/model_tag fill in cache-entry provenance for
     records that do not carry them.
     """
     open_records = [(i, r) for i, r in enumerate(records, 1)
@@ -404,14 +427,15 @@ def main():
     parser.add_argument("--cache", default="judge_cache.json",
                         help="verdict cache file (default judge_cache.json)")
     parser.add_argument("--dataset",
-                        help="dataset name for stable cache keys "
+                        help="dataset name for cache-entry provenance "
                              "(e.g. vqa_rad); record fields win")
     parser.add_argument("--split",
-                        help="split name for stable cache keys "
+                        help="split name for cache-entry provenance "
                              "(e.g. test); record fields win")
     parser.add_argument("--model-tag",
-                        help="tag of the evaluated model for stable "
-                             "cache keys (e.g. qwen25vl3b-lora); "
+                        help="tag of the evaluated model for "
+                             "cache-entry provenance "
+                             "(e.g. qwen25vl3b-lora); "
                              "record fields win")
     parser.add_argument("--sleep", type=float, default=1.5,
                         help="seconds between API calls (default 1.5)")

@@ -154,7 +154,13 @@ building (details in
   the largest-tumor axial slice rendered exactly as in
   [medical-vlm-eval](https://github.com/qh2162/medical-vlm-eval)
   (soft-tissue window, red GTV contour, 5 cm scale bar), plus a `raw`
-  ablation without contour/scale bar. Ground truth: segmented tumor
+  ablation without contour/scale bar. Note `raw` is contour-free,
+  not annotation-free: in both conditions the slice is selected
+  using the expert GTV annotation (largest tumor cross-section), so
+  `raw` results are performance given that oracle slice, and the
+  contour-vs-raw delta isolates only the drawn contour plus scale
+  bar (removed together), conditional on annotation-assisted slice
+  selection (see Limitations). Ground truth: segmented tumor
   volume; secondary target: percentile of the cross-fitted
   out-of-fold Cox clinical+imaging score from
   [procova-simulation](https://github.com/qh2162/procova-simulation)
@@ -238,7 +244,7 @@ red contour.*
 | Embeddings + geometry + ridge | 0.89 | 0.19 | 0.95 | 78% |
 | Attention adapter (contour) | 0.70 | 0.28 | 1.04 | 63% |
 | Frozen embeddings + ridge (contour) | 0.67 | 0.31 | 0.90 | 56% |
-| Frozen embeddings + ridge (raw) | 0.46 | 0.37 | 0.85 | 51% |
+| Frozen embeddings + ridge (raw: contour-free, GTV-selected slice) | 0.46 | 0.37 | 0.85 | 51% |
 | Last-block fine-tune, 5 epochs (contour) | 0.37 | 0.40 | 0.87 | 46% |
 | Random forest / MLP heads (contour) | 0.49 / 0.53 | 0.38 / 0.40 | 0.80 / 0.70 | 47% / 42% |
 
@@ -367,6 +373,16 @@ numbers until protocol comparability is established.
 
 ## Limitations
 
+- **Contour-free is not annotation-free.** Both input conditions
+  render the slice of maximum GTV cross-sectional area, selected
+  using the expert annotation. The `raw` condition removes the
+  drawn contour and scale bar only; it guarantees the tumor is
+  present and maximally visible and leaks tumor z-location and
+  maximal-area information, so `raw` numbers (e.g. ridge rho 0.46)
+  are not scan-level raw performance. A deployable pipeline would
+  need automatic slice selection, whose errors are not measured
+  here, and the contour-vs-raw delta does not estimate the value
+  of annotation overall.
 - Single-slice input caps volume accuracy; the contour-geometry method
   inherits the RTSTRUCT segmentation quality and would need an
   automatic segmenter in deployment (see

@@ -185,6 +185,14 @@ def main():
                 new_tokens, skip_special_tokens=True).strip()
             pred = {
                 "id": record.get("id", i - 1),
+                # Carry identity through: strict pairing checks the
+                # full relative image path (every SLAKE file is
+                # source.jpg) and the judge cache records provenance.
+                # Files written before 2026-12-31 lack these fields.
+                "image": record["image"],
+                "dataset": record.get("dataset", dataset),
+                "split": record.get("split", "test"),
+                "model_tag": tag,
                 "question": record["question"],
                 "gold": record["gold"],
                 "prediction": answer,

@@ -152,6 +152,16 @@ def test_largest_slice_rgb_bad_condition_raises():
         largest_slice_rgb(vol, mask, ps, "annotated")
 
 
+def test_largest_slice_rgb_empty_mask_raises():
+    # Both conditions render the GTV-selected slice; an empty mask has
+    # no largest-tumor slice and must not silently render slice 0.
+    vol, _mask, ps = _synthetic_volume()
+    empty = np.zeros(vol.shape, bool)
+    for condition in ("contour", "raw"):
+        with pytest.raises(ValueError, match="empty GTV mask"):
+            largest_slice_rgb(vol, empty, ps, condition, size=128)
+
+
 def test_to_tensor_shape_and_normalization():
     rgb = np.full((512, 512, 3), 255, np.uint8)  # white
     x = to_tensor(rgb)

@@ -151,73 +151,95 @@ try:
 except ValueError:
     check("parse_verdict rejects non-JSON", True)
 
-# --- Judge cache keys: named identity, invalidation, fallback ---
+# --- Judge cache: v2 prompt fingerprint, legacy entries not reused ---
 judge_model = llm_judge.MODEL_DEFAULT
 named_rec = {"gold": "axial", "prediction": "Transverse",
              "answer_type": "open", "question": "What plane?",
              "dataset": "vqa_rad", "split": "test",
              "model_tag": "qwen25vl3b-lora", "id": 207}
-check("named cache key format",
-      llm_judge.cache_key(judge_model, named_rec)
+check("cache key is a v2 prompt fingerprint",
+      llm_judge.cache_key(judge_model, named_rec).startswith("v2:prompt:"))
+check("legacy named key still identifiable for old entries",
+      llm_judge.named_cache_key(named_rec)
       == "named:vqa_rad|test|qwen25vl3b-lora|207")
 id_only_rec = dict(records[2], id=207)
-check("CLI identity fills gaps for records carrying only an id",
+check("identity is provenance only, not part of the key",
       llm_judge.cache_key(judge_model, id_only_rec, dataset="vqa_rad",
                           split="test", model_tag="zero-shot")
-      == "named:vqa_rad|test|zero-shot|207"
+      == llm_judge.cache_key(judge_model, id_only_rec)
       and llm_judge.named_cache_key(id_only_rec) is None)
 
 cache = {}
-llm_judge.store_cache(cache, judge_model, named_rec, "correct",
-                      "synonym")
-entry = cache["named:vqa_rad|test|qwen25vl3b-lora|207"]
-check("cache entry stores verdict/model/rubric/identity",
+key = llm_judge.store_cache(cache, judge_model, named_rec, "correct",
+                            "synonym")
+entry = cache[key]
+check("cache entry stores verdict/model/rubric/fingerprint/provenance",
       entry["verdict"] == "correct" and entry["model"] == judge_model
       and entry["rubric"] == llm_judge.RUBRIC_VERSION
+      and entry["cache_schema"] == 2
+      and entry["prompt_hash"]
+      == llm_judge.prompt_fingerprint(judge_model, named_rec)
       and entry["dataset"] == "vqa_rad"
       and entry["question_id"] == "207")
-# Same question in a later session: fresh cache dict loaded from disk
+# Same prompt in a later session: fresh cache dict loaded from disk
 # contents, same record -> hit, no API call needed.
 reloaded = dict(cache)
-check("named key hits across sessions",
+check("fingerprint key hits across sessions",
       llm_judge.lookup_cache(reloaded, judge_model, named_rec)
       == ("correct", "synonym"))
 judged = llm_judge.judge_records([named_rec], judge_model, reloaded, None,
                                  sleep_s=0)
-check("judge_records serves named hit from cache",
+check("judge_records serves fingerprint hit from cache",
       judged[0]["source"] == "cache"
       and judged[0]["question_id"] == "207")
 
-# Rubric bump or judge-model change must miss, not silently reuse.
+# Rubric bump, rubric-text edit without a bump, judge-model change,
+# and changed question/prediction under the same identity must all
+# miss, not silently reuse.
 saved_rubric = llm_judge.RUBRIC_VERSION
 llm_judge.RUBRIC_VERSION = "v999-test"
 check("rubric bump misses",
       llm_judge.lookup_cache(reloaded, judge_model, named_rec) is None)
 llm_judge.RUBRIC_VERSION = saved_rubric
+saved_rubric_text = llm_judge.RUBRIC
+llm_judge.RUBRIC = saved_rubric_text + "\nExtra rule."
+check("rubric text change without version bump misses",
+      llm_judge.lookup_cache(reloaded, judge_model, named_rec) is None)
+llm_judge.RUBRIC = saved_rubric_text
 check("judge model change misses",
       llm_judge.lookup_cache(reloaded, "some-other-model", named_rec)
       is None)
 changed = dict(named_rec, prediction="coronal")
-check("changed prediction under same named key misses",
+check("changed prediction under same identity misses",
+      llm_judge.lookup_cache(reloaded, judge_model, changed) is None)
+changed = dict(named_rec, question="Which modality?")
+check("changed question under same identity misses",
       llm_judge.lookup_cache(reloaded, judge_model, changed) is None)
 
-# Fallback: no identity fields -> content hash, still reusable, and
-# legacy hash-keyed entries hit even when identity is supplied later.
+# Legacy entries (named key or content hash, no prompt fingerprint)
+# are preserved in the cache file but never reused.
 bare_rec = {"gold": "fat", "prediction": "adipose tissue",
             "answer_type": "open", "question": "What tissue?"}
-bare_key = llm_judge.cache_key(judge_model, bare_rec)
-check("fallback key is a content hash",
-      len(bare_key) == 64 and not bare_key.startswith("named:"))
-legacy_cache = {bare_key: {"verdict": "correct", "reason": "synonym",
-                           "model": judge_model,
-                           "rubric": llm_judge.RUBRIC_VERSION}}
-check("fallback hash hits",
-      llm_judge.lookup_cache(legacy_cache, judge_model, bare_rec)
-      == ("correct", "synonym"))
-check("legacy hash entry hits when identity supplied later",
-      llm_judge.lookup_cache(legacy_cache, judge_model, bare_rec,
-                             dataset="vqa_rad", split="test",
-                             model_tag="zero-shot")
+legacy_cache = {
+    "named:vqa_rad|test|zero-shot|207": {
+        "verdict": "correct", "reason": "synonym", "model": judge_model,
+        "rubric": llm_judge.RUBRIC_VERSION, "gold": "fat",
+        "prediction": "adipose tissue"},
+    llm_judge.content_cache_key(judge_model, bare_rec): {
+        "verdict": "correct", "reason": "synonym", "model": judge_model,
+        "rubric": llm_judge.RUBRIC_VERSION},
+}
+check("legacy named/content entries are not reused",
+      llm_judge.lookup_cache(legacy_cache, judge_model, bare_rec) is None
+      and llm_judge.lookup_cache(
+          legacy_cache, judge_model, bare_rec, dataset="vqa_rad",
+          split="test", model_tag="zero-shot") is None)
+llm_judge.store_cache(legacy_cache, judge_model, bare_rec, "correct",
+                      "synonym", dataset="vqa_rad", split="test",
+                      model_tag="zero-shot")
+check("storing v2 verdict preserves legacy entries",
+      "named:vqa_rad|test|zero-shot|207" in legacy_cache
+      and llm_judge.lookup_cache(legacy_cache, judge_model, bare_rec)
       == ("correct", "synonym"))
 
 print()

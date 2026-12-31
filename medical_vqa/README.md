@@ -28,7 +28,9 @@ convert_data.py         dataset conversion with source.jpg collision guard
 eval_zeroshot.py        plain/format eval, --adapter, --image-max-pixels
 score.py                strict lexical scoring + bootstrap CIs
 normalize_medical.py    synonym-normalized re-scoring (dual track)
-llm_judge.py            LLM-as-a-Judge, rubric v1, keyed cache
+llm_judge.py            LLM-as-a-Judge, rubric v1, v2 fingerprint cache
+judge_cache_strict.py   prompt-fingerprint cache; legacy entries not reused
+strict_pairing.py       strict record pairing for paired comparisons
 stats_compare.py        paired bootstrap / McNemar / Yes-gap verdict
 archive_results.py      archive predictions+metrics+ledger+adapter, sha256
 make_figures.py         figures/ from measured values
@@ -131,6 +133,15 @@ SLAKE overall 0.577 and VQA-RAD overall 0.555 (REPORT.md Section
   2026-12-31: B1 0.8047, B2 0.8194 (partial = 0.5), paired diff
   +0.0147 with 95% CI including 0 — consistent with the NO WIN
   verdict; strict lexical remains the headline.
+- Evaluation-reliability audit (2026-12-31): strict pairing of the
+  actual B1/B2 prediction files succeeds for all 1,061 rows (ids,
+  question, gold, answer_type, category match), so the paired
+  delta/CI/McNemar and the **NO WIN** verdict are unchanged. Image
+  identity is unverifiable from those files (they carry no image
+  field; all 1,061 pairs are `image_unverified`) and rests on both
+  runs having consumed the same test JSONL. `stats_compare.py` now
+  pairs strictly by default and `eval_zeroshot.py` carries the image
+  path and identity fields into new prediction files.
 
 Error taxonomy (144 locked VQA-RAD open errors, before -> after LoRA):
 lexical false negatives 12 -> 9, left/right confusion 43 -> 36,
@@ -281,6 +292,28 @@ rank, lr, resolution tiers) were not run and have no config here.
   Judge verdicts are stochastic across calls, so reuse is a
   protocol choice, stated wherever judge numbers appear.
   Judge results are supplementary and never replace strict.
+  Cache reliability (2026-12-31 audit): the original cache key
+  contained no prompt content, so a changed question or rubric text
+  could silently reuse a stale verdict. The cache is now schema v2
+  (sha256 fingerprint of the full rendered prompt + judge model +
+  generation config + endpoint + rubric version; any change
+  misses). The 1,290 historical cache entries store no question or
+  prompt hash, so they are unverifiable under v2 rules: they are
+  preserved untouched but not reused, and judge results already
+  computed from them are preserved unchanged. Reuse requires
+  re-judging or an explicit documented reconstruction assumption.
+- Token recall (open answers) has no precision term and is
+  monotone in answer length, hence gameable: a constant 50-token
+  shotgun answer scores SLAKE open recall 0.831 (B1 0.822, B2
+  0.833) with exact match 0.000. Partial credit is lexical, not
+  semantic (laterality flip "lower right lung" -> "lower left
+  lung" = 0.667; dropped negation = 0.5), recall 1.0 is not
+  correctness, and overall mixes binary closed exact match with
+  partial open recall (B1 open recall 0.8216 vs open exact
+  0.7581). The metric is unchanged for comparability; read recall
+  as a lenient upper bound alongside open exact match and mean
+  answer length, and do not compare recall across systems with
+  different verbosity. Details in `score.py`.
 - Benchmark adaptation study only; not a clinical tool.
 
 ## Data licenses
