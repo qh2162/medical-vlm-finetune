@@ -3,7 +3,7 @@
 # Not needed for the repository core tests. Install torch matching
 # your CUDA build separately; LLaMA-Factory is installed separately
 # (its package metadata caps peft below the pin tested here).
-transformers==4.56.2
+transformers==5.27.1
 peft==0.20.0
 trl==0.24.0
 datasets==4.0.0
