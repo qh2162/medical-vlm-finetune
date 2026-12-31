@@ -35,6 +35,8 @@ from sklearn.neural_network import MLPRegressor
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
+from .upstream import DINOV2_REPO
+
 SEED = 42
 
 
@@ -210,8 +212,8 @@ def finetune_last_block(
     from torch import nn
 
     torch.set_num_threads(4)
-    backbone = torch.hub.load("facebookresearch/dinov2", "dinov2_vits14",
-                              trust_repo=True)
+    backbone = torch.hub.load(DINOV2_REPO, "dinov2_vits14",
+                              trust_repo=True)  # pinned; see upstream.py
     backbone.eval()
     captured = {}
     hook = backbone.blocks[-2].register_forward_hook(
@@ -284,8 +286,8 @@ def attention_pool_adapter(
     from torch import nn
 
     torch.set_num_threads(4)
-    backbone = torch.hub.load("facebookresearch/dinov2", "dinov2_vits14",
-                              trust_repo=True)
+    backbone = torch.hub.load(DINOV2_REPO, "dinov2_vits14",
+                              trust_repo=True)  # pinned; see upstream.py
     backbone.eval()
     captured = {}
     hook = backbone.blocks[-1].register_forward_hook(

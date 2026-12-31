@@ -39,6 +39,10 @@ FORMAT_SYSTEM_PROMPT = (
     "Answer with one to three words only. No explanation, no punctuation."
 )
 BASE_MODEL = "Qwen/Qwen2.5-VL-3B-Instruct"
+# Pinned HF revision (prospective, recorded 2026-12-31; the revision
+# used for the reported runs was not recorded). Applied only when
+# --model is the base model; local adapter paths are unpinned.
+BASE_MODEL_REVISION = "66285546d2b821cf421d4f5eb2576359d3770cd3"
 
 
 def load_test_records(path, limit):
@@ -138,13 +142,16 @@ def main():
           f"model={args.model} adapter={args.adapter or 'none'} "
           f"dtype={dtype_name}")
     print(f"loading model ({dtype_name})...")
+    revision = BASE_MODEL_REVISION if args.model == BASE_MODEL else None
     model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-        args.model, torch_dtype=torch_dtype, device_map="auto")
+        args.model, revision=revision, trust_remote_code=False,
+        torch_dtype=torch_dtype, device_map="auto")
     if args.adapter:
         from peft import PeftModel
         model = PeftModel.from_pretrained(model, args.adapter)
     model.eval()
-    processor = AutoProcessor.from_pretrained(args.model)
+    processor = AutoProcessor.from_pretrained(
+        args.model, revision=revision, trust_remote_code=False)
     # Pin eval resolution explicitly: the processor default is not the
     # training image_max_pixels, and an unrecorded eval resolution
     # makes resolution ablations uninterpretable.

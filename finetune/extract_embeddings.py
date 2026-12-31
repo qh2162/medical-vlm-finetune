@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from .render import largest_slice_rgb, load_volume_and_mask
+from .upstream import DINOV2_REPO
 
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], np.float32)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], np.float32)
@@ -54,7 +55,9 @@ def main() -> None:
 
     import torch
     torch.set_num_threads(4)
-    model = torch.hub.load("facebookresearch/dinov2", "dinov2_vits14",
+    # Pinned reviewed revision; trust_repo=True acknowledges
+    # execution of upstream code at that revision (see upstream.py).
+    model = torch.hub.load(DINOV2_REPO, "dinov2_vits14",
                            trust_repo=True)
     model.eval()
 

@@ -3,8 +3,13 @@
 
 ### model
 model_name_or_path: Qwen/Qwen2.5-VL-3B-Instruct
+# Prospective pin recorded 2026-12-31 (historical run revision
+# unrecorded). Verify the LLaMA-Factory key name for your version
+# before relying on it; HF revision:
+#   66285546d2b821cf421d4f5eb2576359d3770cd3
+model_revision: 66285546d2b821cf421d4f5eb2576359d3770cd3
 image_max_pixels: 589824
-trust_remote_code: true
+trust_remote_code: false  # was true in reported runs; Qwen2.5-VL is supported natively by transformers>=4.49, verify before rerun
 
 ### method
 stage: sft
