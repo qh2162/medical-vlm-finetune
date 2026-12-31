@@ -101,7 +101,7 @@ correct answers.
 | Open token recall (n=645) | 0.8216 | 0.8221 |
 | Open exact match (n=645) | 0.7581 | 0.7550 |
 | Yes-gap (n=355) | -0.0028 | -0.0085 |
-| Color (n=34) | 1.0000 | 0.9118 |
+| Color (n=34) | 0.9412 | 0.9118 |
 | Position (n=186) | 0.7343 | 0.7392 |
 | Mean answer length (tokens) | — | 1.42 |
 | Empty-answer rate | — | 0.0 |

@@ -31,9 +31,12 @@ rather than by intuition:
    falsified before it could consume the quota.
 3. **Frozen-vision LoRA is the strong control (B1).** On SLAKE
    (4,918 training QA), rank-16 LoRA with vision tower and
-   projector frozen took overall 0.585 -> 0.834 (+26.3 points,
-   paired 95% CI [23.4, 29.3]), closed 0.697 -> 0.858, open recall
-   0.512 -> 0.819, Yes-gap -0.002. That matches published
+   projector frozen took overall 0.577 -> 0.834 at matched locked
+   resolution (+25.7 points as an aggregate difference; no paired
+   CI is retained for this contrast), closed 0.688 -> 0.858, open
+   recall 0.497 -> 0.819, Yes-gap -0.002. (The processor-default
+   zero-shot baseline was 0.585; see Section 4.4.) That matches
+   published
    LLaVA-Med 7B closed accuracy (0.853) at less than half the model
    size, with the contamination and split caveats of Section 7.
    On VQA-RAD (1,608 QA) the same recipe gained 7.0 points
@@ -75,7 +78,8 @@ lexical (normalized track: exactly zero verdict flips on both
 cloud GPU runs; judge track completed 2026-12-31, B1 0.8047 /
 B2 0.8194 semantic accuracy, paired CI includes 0), and
 image-disjoint / seed-variance estimates. Cross-dataset transfer
-degrades (-5.2 points), reported as a diagnostic. Numbers carry
+degrades (-3.6 points vs the locked-resolution zero-shot anchor),
+reported as a diagnostic. Numbers carry
 provenance labels throughout (Section 8): some artifacts were lost
 with ephemeral sessions, and those numbers are archived outputs,
 labeled as such, never re-estimated.
@@ -91,7 +95,8 @@ training-set size does LoRA start to beat zero-shot prompting on
 short-answer medical tasks?
 
 Short answer so far: on SLAKE (4,918 training QA), frozen-vision
-LoRA beats zero-shot by 26.3 overall points and exceeds the published
+LoRA beats the locked-resolution zero-shot aggregate by 25.7
+overall points and exceeds the published
 LLaVA-Med 7B closed-question number at less than half the model size.
 On VQA-RAD (1,608 training QA after a validation carve-out), the gain
 is 7.0 points and the model remains below LLaVA-Med. Error analysis
@@ -130,11 +135,13 @@ left/right convention, not answer formatting and not input resolution.
 
 | Run | Closed | Open recall | Open exact | Overall | n |
 |---|---|---|---|---|---|
-| VQA-RAD zero-shot plain | 0.739 | 0.299 | 0.196 | 0.564 | 451 |
+| VQA-RAD zero-shot plain (processor-default resolution) | 0.739 | 0.299 | 0.196 | 0.564 | 451 |
+| VQA-RAD zero-shot plain (locked 589824) | 0.732 | 0.282 | — | 0.555 | 451 |
 | VQA-RAD zero-shot format | 0.732 | 0.307 | 0.212 | 0.563 | 451 |
 | VQA-RAD LoRA plain | 0.798 | 0.384 | 0.262 | 0.634 | 451 |
 | VQA-RAD LoRA format | 0.798 | 0.381 | 0.251 | 0.632 | 451 |
-| SLAKE zero-shot plain | 0.697 | 0.512 | 0.450 | 0.585 | 1061 |
+| SLAKE zero-shot plain (processor-default resolution) | 0.697 | 0.512 | 0.450 | 0.585 | 1061 |
+| SLAKE zero-shot plain (locked 589824, B0) | 0.688 | 0.497 | — | 0.577 | 1061 |
 | SLAKE zero-shot format | 0.719 | 0.426 | 0.316 | 0.541 | 1061 |
 | SLAKE LoRA frozen (B1) plain | 0.858 | 0.819 | 0.758 | 0.834 | 1061 |
 | SLAKE adapter -> VQA-RAD cross-eval | 0.724 | 0.207 | 0.112 | 0.519 | 451 |
@@ -254,9 +261,15 @@ Yes-gap is +0.052 (predicted-yes exceeds gold), SLAKE is ~0 to
 signal; epoch-2 vs epoch-3 checkpoint comparison is built into B2).
 
 SLAKE test: closed 0.858, open recall 0.819, open exact 0.758,
-overall 0.834. Paired difference vs zero-shot: +26.3 points,
-95% CI [23.4, 29.3] — far above the pre-registered +2-point win
-bar. Category highlights: Color 0.912 (zero-shot plain 0.324 in
+overall 0.834. Aggregate difference vs the locked-resolution
+zero-shot overall (0.577, Section 4.4): +25.7 points — far above
+the pre-registered +2-point win bar. No paired CI is retained for
+this contrast: the per-item zero-shot predictions needed to
+recompute one were not persisted, and an earlier +26.3-point
+paired figure matched neither the locked-resolution baseline
+(+25.7) nor the processor-default baseline 0.585 (+24.9), so it
+and its CI are withdrawn. Category highlights: Color 0.912
+(zero-shot plain 0.324 in
 the Session A baseline, 0.588 at locked 589824 in B0), Position
 0.713, KG 0.892, Plane 1.000, Yes-gap -0.002 (effectively zero).
 Against published LLaVA-Med 7B on SLAKE (closed 0.853, open
@@ -269,8 +282,9 @@ Section 7), but it is the headline result of the study.
 ### 4.6 Cross-dataset transfer degrades
 
 The SLAKE-trained adapter evaluated on VQA-RAD scores overall
-0.519, 5.2 points below the VQA-RAD zero-shot anchor (0.555 at
-locked resolution; paired CI excludes 0). Single-dataset LoRA
+0.519, 3.6 points below the VQA-RAD zero-shot anchor (0.555 at
+locked resolution; 0.519 - 0.555 = -0.036). No paired CI is
+retained for this contrast. Single-dataset LoRA
 learns that dataset's answer distribution strongly enough to hurt
 elsewhere. Cross-eval numbers are reported as transfer diagnostics,
 never as headline claims, and each dataset gets its own adapter for

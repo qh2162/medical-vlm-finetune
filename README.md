@@ -37,8 +37,10 @@ does fine-tune a VLM with LoRA on GPU.
 **Second study — Medical VQA LoRA (`medical_vqa/`).**
 Parameter-efficient LoRA adaptation of Qwen2.5-VL-3B-Instruct on
 VQA-RAD and SLAKE with pre-registered ablations. SLAKE
-frozen-vision LoRA reaches overall 0.834 (+26.3 points over
-zero-shot; a rerun reproduced 0.8340 exactly). Unfreezing the
+frozen-vision LoRA reaches overall 0.834 (+25.7 points over the
+locked-resolution zero-shot aggregate 0.577; aggregate difference,
+no paired CI retained; a rerun reproduced 0.8340 exactly).
+Unfreezing the
 multimodal projector (B2) scores 0.8466, paired delta +0.0126
 [95% CI -0.0019, +0.0280] — below the pre-registered +2-point
 bar, verdict NO WIN, with none of the overfitting harm seen at

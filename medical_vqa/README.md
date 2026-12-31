@@ -64,8 +64,13 @@ this repository.
 
 ## Results
 
-Greedy decoding, fp16, plain prompt, `image_max_pixels: 589824`.
-Closed = exact-match accuracy; open = token recall (LLaVA-Med protocol).
+Greedy decoding, fp16, plain prompt. Fine-tuned runs and the B2/B1
+rerun used `image_max_pixels: 589824`; the zero-shot rows below and
+the archived VQA-RAD LoRA row were evaluated at processor-default
+resolution. Locked-resolution (589824) zero-shot aggregates are
+SLAKE overall 0.577 and VQA-RAD overall 0.555 (REPORT.md Section
+4.4). Closed = exact-match accuracy; open = token recall
+(LLaVA-Med protocol).
 
 | Run | Closed | Open recall | Overall | n |
 |---|---|---|---|---|
@@ -78,8 +83,10 @@ Closed = exact-match accuracy; open = token recall (LLaVA-Med protocol).
 | SLAKE LoRA frozen, rerun (B1, cloud GPU) | 0.853 | 0.822 | 0.834 | 1061 |
 | SLAKE LoRA + projector unfrozen (B2) | 0.868 | 0.833 | 0.847 | 1061 |
 
-- SLAKE LoRA vs zero-shot: **+26.3 overall points**, paired bootstrap
-  95% CI [23.4, 29.3]. Closed accuracy 0.858 matches the published
+- SLAKE LoRA vs zero-shot: **+25.7 overall points** as an aggregate
+  difference at matched locked resolution (0.834 vs 0.577; no paired
+  CI is retained for this contrast). Closed accuracy 0.858 matches
+  the published
   LLaVA-Med 7B number (0.853) at less than half the model size;
   open recall 0.819 vs LLaVA-Med 0.831.
 - VQA-RAD LoRA: +7.0 overall points; closed 0.798 vs LLaVA-Med 0.842.
@@ -89,8 +96,9 @@ Closed = exact-match accuracy; open = token recall (LLaVA-Med protocol).
 - Resolution probe (zero-shot, SLAKE): 262144 / 589824 / 1048576
   image pixels -> overall 0.568 / 0.577 / 0.581, CIs overlapping.
   Resolution is not the bottleneck; 589824 is locked.
-- Cross-dataset transfer degrades (-5.2 points vs zero-shot):
-  single-dataset LoRA learns that dataset's answer distribution.
+- Cross-dataset transfer degrades (-3.6 points vs the locked-resolution
+  VQA-RAD zero-shot anchor: 0.519 vs 0.555): single-dataset LoRA
+  learns that dataset's answer distribution.
 - Projector unfreezing on VQA-RAD (B4, single variable vs the main
   run): overall 0.613, below the frozen LoRA 0.634 (archived,
   processor-default resolution) and below the pre-registered win

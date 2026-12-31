@@ -192,10 +192,11 @@ Eval command pattern (resolution must match the adapter):
   remains a cost-saving option). VQA-RAD 589824 anchor overall
   0.555, Yes-gap +0.052 vs SLAKE ~0.
 - **B1 done.** SLAKE frozen LoRA overall 0.834 (closed 0.858,
-  open recall 0.819), paired +26.3 pts vs zero-shot, CI
-  [23.4, 29.3]; Color 0.912, Position 0.713, Yes-gap -0.002;
+  open recall 0.819), +25.7 pts vs the locked-resolution zero-shot
+  aggregate 0.577 (aggregate difference; no paired CI retained);
+  Color 0.912, Position 0.713, Yes-gap -0.002;
   eval_loss 0.176 / 0.138 / 0.145. Cross-eval on VQA-RAD 0.519
-  (-5.2 vs anchor).
+  (-3.6 vs the locked-resolution anchor 0.555).
 - **B4 done, failed** (ran before B2 on remaining quota,
   2026-12-27 night). VQA-RAD projector unfrozen, single variable,
   303 steps single leg: overall 0.613 CI [0.571, 0.657], below
