@@ -4,7 +4,7 @@
 # your CUDA build separately; LLaMA-Factory is installed separately
 # (its package metadata caps peft below the pin tested here).
 transformers==4.56.2
-peft==0.20.0
+peft==0.22.0
 trl==0.24.0
 datasets==4.0.0
 accelerate
