@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    # Weekly full-dependency + audit run (Mondays 06:17 UTC); the
+    # heavy jobs below also run on workflow_dispatch.
+    - cron: "17 6 * * 1"
 
 permissions:
   contents: read
@@ -16,12 +20,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.12"]
+        # Python 3.10 dropped: Pillow 13 (CVE-2026-96639 fix)
+        # requires >=3.11 and there is no safe Pillow for 3.10.
+        python-version: ["3.11", "3.12"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -48,3 +54,104 @@ jobs:
 
       - name: Smoke reproduction from committed results
         run: python scripts/reproduce.py
+
+  audit:
+    name: pip-audit (all requirements files)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Audit pinned requirements
+        run: |
+          python -m pip install --upgrade pip
+          pip install pip-audit==2.10.1
+          # CVE-2026-137940 (Pillow 13.0.0, ImageMath divide/modulo
+          # crash) has no fixed release as of 2026-12-31 and this
+          # repo does not use ImageMath; ignore until a fix ships,
+          # then bump Pillow and remove this flag.
+          pip-audit --progress-spinner off \
+            --ignore-vuln CVE-2026-137940 \
+            -r requirements.txt -r requirements-full.txt \
+            -r requirements-dev.txt
+
+      # Study C pins are known-vulnerable as of 2026-12-31
+      # (transformers 4.56.2: 11 advisories, datasets 4.0.0: 1);
+      # bumping them needs a GPU/LLaMA-Factory regression, so this
+      # step reports without failing until that bump lands. Remove
+      # continue-on-error then.
+      - name: Audit Study C requirements (report-only for now)
+        continue-on-error: true
+        run: |
+          pip-audit --progress-spinner off \
+            -r medical_vqa/requirements.txt
+
+  full-deps:
+    name: full pipeline deps + pinned DINOv2 load (CPU)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-full.txt
+            requirements-dev.txt
+
+      - name: Cache pinned DINOv2 hub checkout + weights
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/torch/hub
+          key: dinov2-7764ea0f912e53c92e82eb78a2a1631e92725fc8-vits14
+
+      # CPU wheel explicitly: the default PyPI torch wheel pulls
+      # CUDA dependencies this job does not need.
+      - name: Install full pinned dependencies (CPU torch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+          pip install --index-url https://download.pytorch.org/whl/cpu \
+            "torch==2.16.0"
+          pip install pydicom==3.0.2 scikit-image==0.24.0
+
+      - name: Import check + tiny pinned DINOv2 embedding
+        run: |
+          python - <<'PY'
+          import numpy as np
+          import torch
+          from PIL import Image
+
+          from finetune.upstream import DINOV2_REPO
+
+          print("torch", torch.__version__)
+          model = torch.hub.load(DINOV2_REPO, "dinov2_vits14",
+                                 trust_repo=True)
+          model.eval()
+          im = Image.open("examples/LUNG1-281.png").convert("RGB")
+          x = np.asarray(im.resize((224, 224), Image.BILINEAR),
+                         np.float32) / 255.0
+          x = (x - np.array([0.485, 0.456, 0.406], np.float32)) / \
+              np.array([0.229, 0.224, 0.225], np.float32)
+          t = torch.from_numpy(
+              np.ascontiguousarray(x.transpose(2, 0, 1))[None])
+          with torch.no_grad():
+              emb = model(t)
+          assert emb.shape == (1, 384), emb.shape
+          # Reference norm 47.581 on torch 2.6.0/2.16.0 CPU,
+          # 2026-12-31; loose tolerance for kernel variation.
+          assert abs(float(emb.norm()) - 47.581) < 0.01, float(emb.norm())
+          print("embedding ok, norm", float(emb.norm()))
+          PY
+
+      - name: Unit tests with full deps present
+        run: pytest -q
