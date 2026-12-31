@@ -157,7 +157,7 @@ def build_archive(results_dir, out_path, adapter_paths=()):
 
     manifest = {
         "created_at_utc": datetime.datetime.now(
-            datetime.timezone.utc).isoformat(timespec="seconds"),
+            datetime.UTC).isoformat(timespec="seconds"),
         "results_dir": os.path.basename(
             os.path.normpath(os.path.abspath(results_dir))),
         "provenance": ledger_provenance(results_dir),
@@ -177,7 +177,7 @@ def build_archive(results_dir, out_path, adapter_paths=()):
         info = tarfile.TarInfo("MANIFEST.json")
         info.size = len(manifest_bytes)
         info.mtime = int(datetime.datetime.now(
-            datetime.timezone.utc).timestamp())
+            datetime.UTC).timestamp())
         tar.addfile(info, io.BytesIO(manifest_bytes))
         for arcname, path in entries:
             tar.add(path, arcname=arcname)

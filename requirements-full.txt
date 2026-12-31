@@ -1,8 +1,12 @@
 # Full pipeline: pinned core plus DICOM I/O and PyTorch (DINOv2 via
 # torch.hub; weights are downloaded at runtime, not redistributed here).
 # Install the CPU wheel of torch if you have no GPU:
-#   pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+#   pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+# torch 2.5.1 (historical pin) is vulnerable to CVE-2025-32434
+# (patched in 2.6.0); 2.16.0 is the exact pin regression-tested
+# 2026-12-31 (CPU wheel, Python 3.12). Verify CUDA wheel
+# availability before using this pin for GPU runs.
 -r requirements.txt
-torch==2.5.1
-pydicom==3.0.1
+torch==2.16.0
+pydicom==3.0.2  # PYSEC-2026-2266 fixed in 3.0.2
 scikit-image==0.24.0

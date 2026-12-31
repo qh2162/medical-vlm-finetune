@@ -9,7 +9,7 @@ trl==0.24.0
 datasets==4.0.0
 accelerate
 qwen-vl-utils
-pillow
+pillow==13.0.0  # CVE-2026-96639 fixed in 13.0.0; Python >=3.11
 huggingface_hub
 pyyaml
 safetensors

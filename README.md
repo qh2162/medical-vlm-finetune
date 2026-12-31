@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/qh2162/medical-vlm-finetune/actions/workflows/ci.yml/badge.svg)](https://github.com/qh2162/medical-vlm-finetune/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
 Author: Qiao Huang ([qh2162](https://github.com/qh2162))
 
@@ -91,7 +91,7 @@ split integrity is unverified from retained artifacts (see
 
 ## Installation
 
-Requires Python 3.10 or newer. The core install (pinned versions in
+Requires Python 3.11 or newer. The core install (pinned versions in
 [`requirements.txt`](requirements.txt)) covers the tests, calibration,
 regression heads, figures, and the smoke reproduction — no PyTorch and
 no DICOM data needed:
@@ -111,7 +111,7 @@ PyTorch, pydicom, and scikit-image:
 pip install -r requirements-full.txt
 # CPU-only PyTorch wheel (Study A needs no GPU; Study B in
 # medical_vqa/ was run on GPU and is not rerun by this install):
-# pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+# pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
 ```
 
 Development tooling (pytest, ruff) is pinned in
@@ -477,8 +477,8 @@ random forest, and MLP use seed 42 (`SEED` in
 `finetune/train_heads.py`); the adapter and last-block fine-tune use
 `42 + fold_index` for both PyTorch and NumPy; calibration repeated
 5-fold uses seeds 0-19. Dependency versions are pinned in
-`requirements.txt` (core, verified on Python 3.12; CI also runs
-3.10) and `requirements-full.txt` (adds PyTorch/pydicom/scikit-image).
+`requirements.txt` (core, verified on Python 3.12; Python
+>=3.11 required) and `requirements-full.txt` (adds PyTorch/pydicom/scikit-image).
 CPU thread count is fixed at 4 in the training code.
 
 **Excluded artifact.** `results/embeddings.npz` (~44 MB: frozen
