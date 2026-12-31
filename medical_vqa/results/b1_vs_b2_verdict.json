@@ -1,0 +1,91 @@
+{
+  "dataset": "slake",
+  "n": 1061,
+  "baseline_overall": 0.834,
+  "candidate_overall": 0.8466,
+  "delta": 0.0126,
+  "delta_ci95": [
+    -0.0019,
+    0.028
+  ],
+  "win_bar": 0.02,
+  "mcnemar_closed": {
+    "baseline_only_correct": 10,
+    "candidate_only_correct": 16,
+    "p_exact": 0.32694,
+    "n_closed": 416
+  },
+  "yes_gap": {
+    "baseline": -0.0028,
+    "candidate": -0.0113,
+    "candidate_ci95": [
+      -0.0451,
+      0.0254
+    ],
+    "n_yesno": 355
+  },
+  "categories": {
+    "Abnormality": {
+      "n": 150,
+      "baseline": 0.7187,
+      "candidate": 0.7237,
+      "delta": 0.005
+    },
+    "Color": {
+      "n": 34,
+      "baseline": 0.9412,
+      "candidate": 1.0,
+      "delta": 0.0588
+    },
+    "KG": {
+      "n": 148,
+      "baseline": 0.7828,
+      "candidate": 0.8031,
+      "delta": 0.0203
+    },
+    "Modality": {
+      "n": 108,
+      "baseline": 0.9444,
+      "candidate": 0.9722,
+      "delta": 0.0278
+    },
+    "Organ": {
+      "n": 253,
+      "baseline": 0.8999,
+      "candidate": 0.9038,
+      "delta": 0.004
+    },
+    "Plane": {
+      "n": 58,
+      "baseline": 1.0,
+      "candidate": 1.0,
+      "delta": 0.0
+    },
+    "Position": {
+      "n": 186,
+      "baseline": 0.7343,
+      "candidate": 0.7428,
+      "delta": 0.0085
+    },
+    "Quantity": {
+      "n": 52,
+      "baseline": 0.7308,
+      "candidate": 0.7885,
+      "delta": 0.0577
+    },
+    "Shape": {
+      "n": 7,
+      "baseline": 1.0,
+      "candidate": 0.8571,
+      "delta": -0.1429
+    },
+    "Size": {
+      "n": 65,
+      "baseline": 0.9231,
+      "candidate": 0.9231,
+      "delta": 0.0
+    }
+  },
+  "color_guardrail_ok": true,
+  "verdict": "NO WIN"
+}

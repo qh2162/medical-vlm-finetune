@@ -1,0 +1,44 @@
+{
+  "n_open": 645,
+  "verdict_counts": {
+    "correct": 501,
+    "partially_correct": 36,
+    "incorrect": 108
+  },
+  "verdict_rates": {
+    "correct": 0.7767441860465116,
+    "partially_correct": 0.05581395348837209,
+    "incorrect": 0.16744186046511628
+  },
+  "semantic_accuracy_partial_half": {
+    "n": 645,
+    "score": 0.8047,
+    "ci95": [
+      0.7767,
+      0.8341
+    ]
+  },
+  "semantic_accuracy_correct_only": {
+    "n": 645,
+    "score": 0.7767,
+    "ci95": [
+      0.7457,
+      0.8093
+    ]
+  },
+  "agreement": {
+    "judge=correct,exact=correct": 489,
+    "judge=correct,exact=incorrect": 12,
+    "judge=correct,recall_bucket=0": 3,
+    "judge=correct,recall_bucket=1.0": 494,
+    "judge=correct,recall_bucket=partial": 4,
+    "judge=incorrect,exact=incorrect": 108,
+    "judge=incorrect,recall_bucket=0": 79,
+    "judge=incorrect,recall_bucket=1.0": 4,
+    "judge=incorrect,recall_bucket=partial": 25,
+    "judge=partially_correct,exact=incorrect": 36,
+    "judge=partially_correct,recall_bucket=0": 6,
+    "judge=partially_correct,recall_bucket=1.0": 12,
+    "judge=partially_correct,recall_bucket=partial": 18
+  }
+}

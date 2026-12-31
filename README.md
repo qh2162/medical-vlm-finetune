@@ -28,10 +28,25 @@ fine-tuning of the encoder's last block on CPU underperforms freezing
 it. Measurement beats intuition, and calibration beats fine-tuning at
 this scale.**
 
-**Scope.** Despite the repository name, this is not full multimodal
-VLM fine-tuning: it adapts a vision encoder (frozen DINOv2 heads, an
+**Scope.** The NSCLC study above is not full multimodal VLM
+fine-tuning: it adapts a vision encoder (frozen DINOv2 heads, an
 attention adapter, and last-block partial fine-tuning) plus a
-calibration layer on VLM outputs.
+calibration layer on VLM outputs. The `medical_vqa/` study below
+does fine-tune a VLM with LoRA on GPU.
+
+**Second study — Medical VQA LoRA (`medical_vqa/`).**
+Parameter-efficient LoRA adaptation of Qwen2.5-VL-3B-Instruct on
+VQA-RAD and SLAKE with pre-registered ablations. SLAKE
+frozen-vision LoRA reaches overall 0.834 (+26.3 points over
+zero-shot; a rerun reproduced 0.8340 exactly). Unfreezing the
+multimodal projector (B2) scores 0.8466, paired delta +0.0126
+[95% CI -0.0019, +0.0280] — below the pre-registered +2-point
+bar, verdict NO WIN, with none of the overfitting harm seen at
+VQA-RAD scale (B4); the data-scale explanation is a hypothesis,
+not an established mechanism. See
+[`medical_vqa/README.md`](medical_vqa/README.md) and
+[`medical_vqa/REPORT.md`](medical_vqa/REPORT.md). Aggregate
+results only; no per-item predictions or weights.
 
 ## Contents
 
@@ -47,6 +62,7 @@ calibration layer on VLM outputs.
 - [Related projects](#related-projects)
 - [Citation](#citation)
 - [License](#license)
+- [Medical VQA LoRA study](medical_vqa/README.md)
 
 ## Installation
 
@@ -377,6 +393,7 @@ tests/                  unit, smoke, and committed-results tests
 results/                OOF predictions + summary JSON (embeddings excluded)
 figures/  examples/     README figures and example input slices
 docs/feasibility.md     why full VLM fine-tuning was ruled out on CPU
+medical_vqa/            second study: Qwen2.5-VL-3B LoRA on VQA-RAD/SLAKE
 ```
 
 ## Related projects
@@ -416,4 +433,7 @@ doi:10.7937/K9/TCIA.2015.PF0M9REI.
 
 Code is released under the [MIT License](LICENSE). The NSCLC-Radiomics
 data remain under CC BY-NC 3.0 via TCIA, and DINOv2 weights under
-their upstream license; neither is redistributed here.
+their upstream license; neither is redistributed here. For the
+`medical_vqa/` study, VQA-RAD/SLAKE data and the Qwen2.5-VL-3B base
+model (Qwen Research License, non-commercial) are likewise not
+redistributed; see [`medical_vqa/README.md`](medical_vqa/README.md).

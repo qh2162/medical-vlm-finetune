@@ -48,7 +48,7 @@ Repository = "https://github.com/qh2162/medical-vlm-finetune"
 packages = ["finetune"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "medical_vqa/tests"]
 pythonpath = ["."]
 
 [tool.ruff]

@@ -1,0 +1,110 @@
+{
+  "judge_model": "gemini-3.5-flash-lite",
+  "rubric": "v1",
+  "date": "2026-12-31",
+  "protocol": "exact-input dedupe: identical (question,gold,prediction) share one verdict; 150 unique calls for 247 uncovered items, 561 reuse entries materialized with provenance; original 482 cache entries preserved unmodified",
+  "api_calls_this_completion": 150,
+  "reuse_entries_materialized": 561,
+  "supplementary": true,
+  "primary_verdict": "B2 NO WIN unchanged",
+  "b1": {
+    "n_open": 645,
+    "verdict_counts": {
+      "correct": 501,
+      "partially_correct": 36,
+      "incorrect": 108
+    },
+    "verdict_rates": {
+      "correct": 0.7767441860465116,
+      "partially_correct": 0.05581395348837209,
+      "incorrect": 0.16744186046511628
+    },
+    "semantic_accuracy_partial_half": {
+      "n": 645,
+      "score": 0.8047,
+      "ci95": [
+        0.7767,
+        0.8341
+      ]
+    },
+    "semantic_accuracy_correct_only": {
+      "n": 645,
+      "score": 0.7767,
+      "ci95": [
+        0.7457,
+        0.8093
+      ]
+    },
+    "agreement": {
+      "judge=correct,exact=correct": 489,
+      "judge=correct,exact=incorrect": 12,
+      "judge=correct,recall_bucket=0": 3,
+      "judge=correct,recall_bucket=1.0": 494,
+      "judge=correct,recall_bucket=partial": 4,
+      "judge=incorrect,exact=incorrect": 108,
+      "judge=incorrect,recall_bucket=0": 79,
+      "judge=incorrect,recall_bucket=1.0": 4,
+      "judge=incorrect,recall_bucket=partial": 25,
+      "judge=partially_correct,exact=incorrect": 36,
+      "judge=partially_correct,recall_bucket=0": 6,
+      "judge=partially_correct,recall_bucket=1.0": 12,
+      "judge=partially_correct,recall_bucket=partial": 18
+    }
+  },
+  "b2": {
+    "n_open": 645,
+    "verdict_counts": {
+      "correct": 509,
+      "partially_correct": 39,
+      "incorrect": 97
+    },
+    "verdict_rates": {
+      "correct": 0.7891472868217054,
+      "partially_correct": 0.06046511627906977,
+      "incorrect": 0.15038759689922482
+    },
+    "semantic_accuracy_partial_half": {
+      "n": 645,
+      "score": 0.8194,
+      "ci95": [
+        0.7915,
+        0.8473
+      ]
+    },
+    "semantic_accuracy_correct_only": {
+      "n": 645,
+      "score": 0.7891,
+      "ci95": [
+        0.7581,
+        0.8202
+      ]
+    },
+    "agreement": {
+      "judge=correct,exact=correct": 499,
+      "judge=correct,exact=incorrect": 10,
+      "judge=correct,recall_bucket=0": 3,
+      "judge=correct,recall_bucket=1.0": 504,
+      "judge=correct,recall_bucket=partial": 2,
+      "judge=incorrect,exact=incorrect": 97,
+      "judge=incorrect,recall_bucket=0": 67,
+      "judge=incorrect,recall_bucket=1.0": 6,
+      "judge=incorrect,recall_bucket=partial": 24,
+      "judge=partially_correct,exact=incorrect": 39,
+      "judge=partially_correct,recall_bucket=0": 9,
+      "judge=partially_correct,recall_bucket=1.0": 8,
+      "judge=partially_correct,recall_bucket=partial": 22
+    }
+  },
+  "paired_b2_minus_b1": {
+    "mean_score_diff_partial_half": 0.014728682170542635,
+    "bootstrap_ci95": [
+      -0.002325581395348837,
+      0.03255813953488372
+    ],
+    "correct_only_b1_only": 15,
+    "correct_only_b2_only": 23,
+    "mcnemar_exact_p": 0.2558750795433298,
+    "verdict_agreement_b1_b2": 605
+  },
+  "note_calls": "150 unique-input calls across resumed sessions 2026-12-31, plus 1 quota probe and retries on 429/parse errors; free tier only"
+}
